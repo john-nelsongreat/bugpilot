@@ -6,6 +6,7 @@ import type { AnalyzerClient } from '../analysis/analyzerClient'
 import type { FileAnalysis } from '../analysis/engine'
 import { generatedSkipReason } from '../analysis/generated'
 import { analyzeUpload, type AnalysisSessionResult } from '../analysis/session'
+import { timingFloorMs, timingFloorReport } from '../../../test/timingFloor'
 import { IGNORE_MANIFEST_NAME, matchIgnoreManifest, parseIgnoreManifest } from './manifest'
 
 /**
@@ -309,7 +310,12 @@ describe('the archive ignore manifest', () => {
     // matcher at over 5,000 ms, which is the growth this refuses rather than a ceiling it has to guess).
     const SEGMENTS = 8000
     const ATTEMPTS = 5
-    const RATIO_FLOOR_MS = 1
+    // Machine-relative, measured once in this process (`src/test/timingFloor.ts`). The former absolute
+    // 1 ms rejected CI #78's valid 0.513 ms arm while saying nothing about whether that arm's ratio was
+    // resolvable; this floor is the smallest reference duration at which two identical interleaved arms
+    // agree within 10%, raised if needed by the clock's own resolution.
+    const RATIO_FLOOR_MS = timingFloorMs()
+    const floor = timingFloorReport()
     const RATIO_MAX = 3
     const pathOf = (segments: number) =>
       Array.from({ length: segments }, (_, index) => `${'a'.repeat(40)}${index}`).join('/')
@@ -336,12 +342,16 @@ describe('the archive ignore manifest', () => {
     console.log(
       `manifest ratio gate: N=${SEGMENTS} segments, min of ${ATTEMPTS} interleaved attempts, ` +
         `t(N)=${shortMs.toFixed(3)} ms t(2N)=${longMs.toFixed(3)} ms ratio=${ratio.toFixed(2)} ` +
-        `(floor ${RATIO_FLOOR_MS} ms on the N arm, ceiling ${RATIO_MAX})`,
+        `(calibrated floor ${RATIO_FLOOR_MS.toFixed(3)} ms on the N arm from clock resolution ` +
+        `${floor.quantumMs.toFixed(4)} ms and ${(floor.wander * 100).toFixed(1)}% identical-arm wander at ` +
+        `${floor.stableCandidateMs} ms, ceiling ${RATIO_MAX})`,
     )
     expect(
       shortMs,
-      `the N-arm measured ${shortMs.toFixed(3)} ms, under the ${RATIO_FLOOR_MS} ms a ratio needs to mean anything ` +
-        `— raise SEGMENTS to the smallest round number that clears it`,
+      `the N-arm measured ${shortMs.toFixed(3)} ms, under the ${RATIO_FLOOR_MS.toFixed(3)} ms floor this process ` +
+        `calibrated from its own clock (quantum ${floor.quantumMs.toFixed(4)} ms, ` +
+        `${(floor.wander * 100).toFixed(1)}% identical-arm wander at ${floor.stableCandidateMs} ms) — on this ` +
+        `clock the arm is not measurable at signal, so raise SEGMENTS rather than trust its ratio`,
     ).toBeGreaterThanOrEqual(RATIO_FLOOR_MS)
     expect(
       ratio,

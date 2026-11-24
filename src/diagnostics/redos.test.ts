@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { timingFloorMs, timingFloorReport } from '../test/timingFloor'
 
 /**
  * One pattern in `src/diagnostics/engine.ts` was measured quadratic: `[^\s()]+` before a required `\.` re-walks a
@@ -63,8 +64,17 @@ const LENGTH_HALF = MAX_ERROR_TEXT_LENGTH / 2
 /** Samples per arm, the min rather than the mean: a starved sample inflates the one arm it landed on and fakes growth. */
 const RATIO_ATTEMPTS = 5
 
-/** Below this on the `L` arm a pattern is timed at clock resolution rather than at signal, so its ratio is noise. */
-const RATIO_FLOOR_MS = 1
+/**
+ * Below this on the `L` arm a pattern is timed at clock noise rather than at signal, so its ratio is not enforced.
+ * Machine-relative (`src/test/timingFloor.ts`, measured once in this process): the former absolute `1 ms` is what
+ * CI #78's valid 0.513 ms arm tripped over even though its ratio was 2.12. The floor is the smallest reference
+ * duration at which two identical interleaved arms agree within 10%, raised if needed by the clock's own resolution,
+ * so a quiet machine may admit shorter arms while a coarse clock refuses them — and a failed calibration throws
+ * rather than silently timing nothing.
+ */
+const RATIO_FLOOR_MS = timingFloorMs()
+const RATIO_FLOOR = timingFloorReport()
+const RATIO_FLOOR_TEXT = `${RATIO_FLOOR_MS.toFixed(3)} ms`
 
 /**
  * Quadratic backtracking quadruples when the input doubles; a bounded window only doubles. 3 is the agreed boundary
@@ -350,9 +360,13 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
       )
     }
     console.log(
+      `redos gate: calibrated timing floor ${RATIO_FLOOR_TEXT} from clock resolution ${RATIO_FLOOR.quantumMs.toFixed(4)} ms ` +
+        `and ${(RATIO_FLOOR.wander * 100).toFixed(1)}% identical-arm wander at ${RATIO_FLOOR.stableCandidateMs} ms`,
+    )
+    console.log(
       `redos gate: growth ladder ${RATIO_ATTEMPTS} interleaved attempts per arm at ${LENGTH_HALF} and ` +
         `${MAX_ERROR_TEXT_LENGTH} characters — ${asserted} of ${ladders.length} lifted patterns ratio-asserted, ` +
-        `${ladders.length - asserted} under ${RATIO_FLOOR_MS} ms on the L arm and so not timed at signal`,
+        `${ladders.length - asserted} under ${RATIO_FLOOR_TEXT} on the L arm and so not timed at signal`,
     )
     const frame = ladders.find((entry) => entry.token === JAVASCRIPT_FRAME?.token)
     const frameLongestShortMs = Math.max(...(frame?.growth.map((growth) => growth.shortMs) ?? [0]))
@@ -361,8 +375,8 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
     expect(
       worstEligibleGrowth(frame?.growth ?? []),
       `the stack-frame literal ${String(JAVASCRIPT_FRAME?.token)} is not in the ratio-asserted set — its largest L ` +
-        `arm measured ${frameLongestShortMs.toFixed(2)} ms against the ${RATIO_FLOOR_MS} ms floor, so the growth ` +
-        `verdict would be deciding on nothing the gate was written for`,
+        `arm measured ${frameLongestShortMs.toFixed(2)} ms against the calibrated ${RATIO_FLOOR_TEXT} floor, so ` +
+        `the growth verdict would be deciding on nothing the gate was written for`,
     ).toBeDefined()
     expect(
       offenders,
@@ -397,8 +411,9 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
     const longestShortMs = Math.max(...ladder.map((growth) => growth.shortMs))
     expect(
       steepest,
-      `the unbounded clone never measured ${RATIO_FLOOR_MS} ms on an L arm (largest ${longestShortMs.toFixed(2)} ms) ` +
-        '— a control too fast to time is how a linear pattern hides inside a gate that believes it is quadratic',
+      `the unbounded clone never measured the calibrated ${RATIO_FLOOR_TEXT} on an L arm (largest ` +
+        `${longestShortMs.toFixed(2)} ms) — a control too fast to time is how a linear pattern hides inside a ` +
+        'gate that believes it is quadratic',
     ).toBeDefined()
     const cloneRatio = String(steepest?.ratio)
     expect(
