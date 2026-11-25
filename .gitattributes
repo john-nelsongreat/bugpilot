@@ -1,0 +1,3 @@
+# One line, one path: this fixture's byte mix is the thing under test, so git must not
+# normalise it. `core.autocrlf=true` would otherwise rewrite it to a single style on checkout.
+src/features/analyzer/rules/fixtures/mixed-line-endings.py -text

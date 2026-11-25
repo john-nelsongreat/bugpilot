@@ -57,7 +57,24 @@ export interface Finding {
  * it is not a leak. `src/repoSecrets.test.ts` fails on a stale entry and on a short reason, so this
  * list cannot quietly grow or rot.
  */
-export const ALLOWLIST: readonly { key: string; reason: string }[] = []
+const AN14_FIXTURE_REASON =
+  'AN-14 annotation fixture: a synthetic credential-shaped literal whose whole purpose is to make one analyzer rule fire on the line marked `ruleid:`. Not issued anywhere, so there is nothing to rotate.'
+
+const AN14_STRUCTURED = 'src/features/analyzer/rules/fixtures/secret-structured.py'
+const AN14_VENDOR = 'src/features/analyzer/rules/fixtures/secret-vendor-tokens.py'
+
+/** Measured with `scanFile` per fixture: one entry per pair the corpus actually produces. */
+export const ALLOWLIST: readonly { key: string; reason: string }[] = [
+  { key: `${AN14_STRUCTURED}|bugpilot/secret/connection-string`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_STRUCTURED}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_STRUCTURED}|bugpilot/secret/jwt`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_STRUCTURED}|bugpilot/secret/private-key-block`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_VENDOR}|bugpilot/secret/aws-access-key`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_VENDOR}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_VENDOR}|bugpilot/secret/github-token`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_VENDOR}|bugpilot/secret/slack-token`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_VENDOR}|bugpilot/secret/stripe-live-key`, reason: AN14_FIXTURE_REASON },
+]
 
 export function trackedFiles(cwd: string = process.cwd()): string[] {
   const raw = execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8' })

@@ -1,0 +1,4 @@
+{
+  "name": "annotation-fixture",
+  count: 4  // ruleid: bugpilot/syntax/json
+}

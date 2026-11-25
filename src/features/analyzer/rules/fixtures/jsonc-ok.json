@@ -1,0 +1,5 @@
+{
+  // ok: bugpilot/syntax/json
+  "name": "annotation-fixture",
+  "list": [1, 2, 3,]
+}
