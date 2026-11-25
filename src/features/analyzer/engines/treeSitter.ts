@@ -129,21 +129,39 @@ export function initTreeSitter(): Promise<void> {
 
 const grammarCache = new Map<GrammarId, Promise<Language>>()
 
-/** Loads each grammar at most once per worker and keeps the compiled `Language`. */
+/**
+ * Loads each grammar at most once per worker and keeps the compiled `Language`.
+ *
+ * `onStage` is the AN-6 diagnostic seam: it names the boundaries inside a cold load (core init,
+ * transport, compile) so a per-file span can be attributed instead of assumed. It is optional and
+ * only writes where a caller installs it, so the engine worker path is untouched.
+ */
 export function loadGrammar(
   grammar: GrammarId,
   maxBytes: number,
   signal?: AbortSignal | null,
   onDownloading?: (url: string) => void,
+  onStage?: (stage: string, detail?: string) => void,
 ): Promise<Language> {
   const existing = grammarCache.get(grammar)
-  if (existing) return existing
+  if (existing) {
+    onStage?.('grammar-cached', grammar)
+    return existing
+  }
 
   const url = requireGrammarUrl(grammar)
   onDownloading?.(url)
   const promise = initTreeSitter()
-    .then(() => fetchWasmCapped(url, maxBytes, signal))
-    .then((bytes) => Language.load(bytes))
+    .then(() => {
+      onStage?.('core-init-returned', grammar)
+      return fetchWasmCapped(url, maxBytes, signal)
+    })
+    .then(async (bytes) => {
+      onStage?.('fetch-resolved', `${grammar} ${bytes.byteLength}B`)
+      const language = await Language.load(bytes)
+      onStage?.('language-load-returned', grammar)
+      return language
+    })
     .catch((error: unknown) => {
       // A failed load must not stay cached: a later file of the same language may
       // succeed once the network or the budget allows it.

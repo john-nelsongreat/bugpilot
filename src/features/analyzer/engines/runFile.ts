@@ -19,6 +19,11 @@ export interface EngineRunContext {
   onDownloading?: (url: string) => void
   /** Set when the whole run started, so one file cannot starve the rest. */
   runStartedAt: number
+  /**
+   * AN-6: names the boundaries a per-file engine span is made of, so the time between the `[i/N]`
+   * progress stamps has a owner. Optional: callers that do not pass it get identical behaviour.
+   */
+  onStage?: (stage: string, detail?: string) => void
 }
 
 function parserFor(grammar: GrammarId, language: Language): Parser {
@@ -107,6 +112,7 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
 
   const started = Date.now()
   const file = makeRuleFile(entry)
+  ctx.onStage?.('rulefile-returned', `${entry.text.length} chars`)
   const outOfTime = (): boolean =>
     ctx.signal?.aborted === true ||
     Date.now() - started > ctx.limits.perFileBudgetMs ||
@@ -115,13 +121,23 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
   if (profile.grammar) {
     let language: Language | null = null
     try {
-      language = await loadGrammar(profile.grammar, ctx.limits.maxDownloadBytes, ctx.signal, ctx.onDownloading)
+      ctx.onStage?.('load-entered', profile.grammar)
+      language = await loadGrammar(
+        profile.grammar,
+        ctx.limits.maxDownloadBytes,
+        ctx.signal,
+        ctx.onDownloading,
+        ctx.onStage,
+      )
+      ctx.onStage?.(language ? 'load-returned' : 'load-returned-null', profile.grammar)
     } catch (error) {
+      ctx.onStage?.('load-failed', profile.grammar)
       result.parse = 'engine-unavailable'
       result.notes.push(`The ${profile.grammar} grammar could not be loaded: ${describeError(error)}`)
     }
 
     if (language) {
+      ctx.onStage?.('budget-check-entered', profile.grammar)
       if (outOfTime()) {
         result.parse = 'engine-stopped-early'
         result.notes.push('The time budget ran out before this file could be parsed.')
@@ -130,13 +146,16 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
       let tree: ReturnType<Parser['parse']> = null
       try {
         const parser = parserFor(profile.grammar, language)
+        ctx.onStage?.('parse-entered', profile.grammar)
         tree = parser.parse(entry.text)
+        ctx.onStage?.('parse-returned', tree ? 'tree' : 'null-tree')
         if (!tree) {
           result.parse = 'engine-stopped-early'
           result.notes.push('The parser returned no tree for this file.')
         } else {
           const root = tree.rootNode
           const syntax = scanSyntax({ file, root: root as unknown as SyntaxNode, grammar: profile.grammar })
+          ctx.onStage?.('scan-returned', syntax.understood ? 'understood' : 'not-understood')
           result.parse = syntax.understood ? 'parsed' : 'grammar-did-not-understand'
           result.notes.push(...syntax.notes)
           result.hits.push(...syntax.hits)
@@ -157,8 +176,10 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
             maxHits: ctx.limits.maxHitsPerFile,
             firstErrorIndex: syntax.firstErrorIndex,
           })
+          ctx.onStage?.('ast-queries-returned', `${astHits.length} hits`)
           result.hits.push(...astHits)
           tree.delete()
+          ctx.onStage?.('tree-deleted', profile.grammar)
         }
       } catch (error) {
         result.parse = result.parse === 'parsed' ? result.parse : 'engine-stopped-early'
@@ -172,12 +193,16 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
   }
 
   if (profile.engines.includes('ruff')) {
+    ctx.onStage?.('ruff-budget-check-entered', 'ruff')
     if (outOfTime()) {
       result.notes.push('The time budget ran out before Ruff could check this file.')
     } else {
       try {
+        ctx.onStage?.('ruff-start-entered', 'ruff')
         await ruffRunner.start(ctx.limits.maxDownloadBytes, ctx.signal, ctx.onDownloading)
+        ctx.onStage?.('ruff-start-returned', 'ruff')
         const diagnostics = ruffRunner.check(entry.text)
+        ctx.onStage?.('ruff-check-returned', `${diagnostics.length} diagnostics`)
         result.enginesRan.push('ruff')
         for (const diagnostic of diagnostics) {
           const hit = ruffHitToEngineHit(diagnostic, file)
@@ -196,5 +221,6 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
     result.notes.push(`Only the first ${ctx.limits.maxHitsPerFile} engine findings are kept; ${dropped} more were dropped.`)
   }
   result.hits = deduped.slice(0, ctx.limits.maxHitsPerFile)
+  ctx.onStage?.('runfile-returning', `${result.hits.length} hits parse=${result.parse}`)
   return result
 }

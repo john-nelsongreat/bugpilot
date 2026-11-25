@@ -119,7 +119,20 @@ export async function analyzeMain(argv: readonly string[]): Promise<number> {
   try {
     for (const [index, entry] of entries.entries()) {
       process.stderr.write(`[${index + 1}/${entries.length}] ${entry.name} (${entry.language})\n`)
-      files.push(await runEngineFile(entry, { limits: DEFAULT_ENGINE_LIMITS, runStartedAt }))
+      // AN-6: `#stage` lines name what happens between two `[i/N]` markers. They are a separate
+      // stream on purpose — the span convention (dur(i) = stamp[i+1] - stamp[i]) reads `[i/N]` only.
+      const tag = `[${index + 1}/${entries.length}] ${entry.name}`
+      files.push(
+        await runEngineFile(entry, {
+          limits: DEFAULT_ENGINE_LIMITS,
+          runStartedAt,
+          onStage: (stage, detail) => {
+            process.stderr.write(
+              `#stage ${tag} ${stage}${detail === undefined ? '' : ` ${detail}`} t=${performance.now().toFixed(1)}\n`,
+            )
+          },
+        }),
+      )
     }
   } finally {
     assets.close()
