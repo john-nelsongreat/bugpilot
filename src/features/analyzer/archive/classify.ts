@@ -208,10 +208,3 @@ export function detectLanguage(name: string, text: string): LanguageDetection {
 export function languageOf(name: string, text: string): SourceLanguage {
   return detectLanguage(name, text).language
 }
-
-/** Languages whose syntax the TypeScript compiler can be asked about in slice A. */
-export const TSC_CHECKABLE: readonly SourceLanguage[] = ['javascript', 'jsx', 'typescript', 'tsx']
-
-export function isTscCheckable(language: SourceLanguage): boolean {
-  return TSC_CHECKABLE.includes(language)
-}
