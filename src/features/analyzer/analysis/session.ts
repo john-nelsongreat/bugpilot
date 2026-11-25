@@ -618,7 +618,7 @@ export async function analyzeUpload(
             detail: `Deep engines: checking ${currentFile}.`,
           }),
       })
-      applyEngineOutcome(outcome, analyses, engineStatus)
+      applyEngineOutcome(outcome, analyses, engineStatus, engineFiles)
       if (outcome.cancelled) return cancelled()
       if (outcome.error) extraLimitations.push(`The deep engines stopped early: ${outcome.error}`)
       if (outcome.unavailable) extraLimitations.push(ENGINES_UNAVAILABLE_MESSAGE)
@@ -991,7 +991,7 @@ function mergeFindings(analyses: FileAnalysis[], file: string, findings: readonl
   })
 }
 
-function engineFindingFromHit(file: string, hit: EngineHit): AnalyzerFinding {
+function engineFindingFromHit(file: string, hit: EngineHit, source: ArchiveEntry | undefined): AnalyzerFinding {
   return makeFinding({
     ruleId: hit.ruleId,
     analyzer: hit.engine,
@@ -1006,6 +1006,10 @@ function engineFindingFromHit(file: string, hit: EngineHit): AnalyzerFinding {
     fix: hit.fix,
     verificationSteps: hit.verificationSteps,
     limitations: hit.limitations,
+    // A hit for a file whose text this session no longer holds gets an empty span, which is the
+    // truth; inventing one would make two different findings look like the same problem.
+    language: source?.language ?? 'unknown',
+    sourceText: source?.text ?? '',
   })
 }
 
@@ -1037,9 +1041,12 @@ function applyEngineOutcome(
   outcome: EngineRunOutcome,
   analyses: FileAnalysis[],
   engineStatus: Map<string, EngineStatus>,
+  sources: readonly ArchiveEntry[],
 ): void {
+  const sourceByName = new Map(sources.map((entry) => [entry.name, entry] as const))
   for (const result of outcome.files) {
-    const findings = result.hits.map((hit) => engineFindingFromHit(result.file, hit))
+    const source = sourceByName.get(result.file)
+    const findings = result.hits.map((hit) => engineFindingFromHit(result.file, hit, source))
     mergeFindings(analyses, result.file, findings)
 
     const analysis = analyses.find((item) => item.file === result.file)

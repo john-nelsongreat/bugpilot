@@ -26,6 +26,12 @@ export interface AnalyzerFixProposal extends PossibleFix {
 export interface AnalyzerFinding {
   /** Deterministic for the same file bytes, rule and line. */
   id: string
+  /**
+   * Content identity: sha256 over the rule id, the language and the reported span text, so it
+   * survives a rename or a move that changes `id`. See `identity/fingerprint.ts` for v1 and for
+   * what it deliberately does not survive.
+   */
+  fingerprint: string
   ruleId: string
   analyzer: 'bugpilot-rules' | 'typescript' | 'tree-sitter' | 'ruff'
   tier: AnalyzerTier

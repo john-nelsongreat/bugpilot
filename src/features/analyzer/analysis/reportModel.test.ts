@@ -21,6 +21,8 @@ function finding(file: string, line: number, severity: AnalyzerFinding['severity
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'unknown',
+    sourceText: '',
   })
 }
 

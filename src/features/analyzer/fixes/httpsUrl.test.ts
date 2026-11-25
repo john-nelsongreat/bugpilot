@@ -64,6 +64,8 @@ describe('http to https fix', () => {
       fix: null,
       verificationSteps: [],
       limitations: [],
+      language: 'javascript',
+      sourceText: '',
     })
     expect(proposeHttpsUrlFix(finding, 'fetch("http://api.widgets.dev")\n', 'src/api.js')).toBeNull()
   })

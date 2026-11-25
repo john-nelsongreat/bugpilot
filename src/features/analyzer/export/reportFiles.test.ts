@@ -22,6 +22,7 @@ const REPORT: AnalyzerReport = {
   findings: [
     {
       id: 'f-12345678-1',
+      fingerprint: '003474d920d4d3313c6b7835cab54255ffbef400d6dd16bb3230d59f48852c06',
       ruleId: 'bugpilot/generic/merge-conflict-markers',
       analyzer: 'bugpilot-rules',
       tier: 'pattern',

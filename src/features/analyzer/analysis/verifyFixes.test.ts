@@ -86,6 +86,8 @@ function tsFinding(message: string): AnalyzerFinding {
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'typescript',
+    sourceText: '',
   })
 }
 
@@ -104,6 +106,8 @@ function criticalFinding(message: string): AnalyzerFinding {
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'typescript',
+    sourceText: '',
   })
 }
 
@@ -207,6 +211,8 @@ describe('fix verification', () => {
       fix: null,
       verificationSteps: [],
       limitations: [],
+      language: 'typescript',
+      sourceText: '',
     })
 
     const analyzer: AnalyzerClient = {

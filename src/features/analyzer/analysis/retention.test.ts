@@ -43,6 +43,8 @@ function finding(file: string) {
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'unknown',
+    sourceText: '',
   })
 }
 

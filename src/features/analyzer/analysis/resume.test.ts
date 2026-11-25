@@ -52,6 +52,8 @@ function findingAnalyzer(): AnalyzerClient & { seen: string[] } {
             fix: null,
             verificationSteps: [],
             limitations: [],
+            language: 'unknown',
+            sourceText: '',
           }),
         ],
         notes: [],
@@ -350,6 +352,8 @@ describe('the findings store cap', () => {
       fix: null,
       verificationSteps: [],
       limitations: [],
+      language: 'javascript',
+      sourceText: '',
     })
   }
 

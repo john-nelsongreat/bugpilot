@@ -65,6 +65,8 @@ function finding(ruleId: string, file: string, quote: string): AnalyzerFinding {
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'unknown',
+    sourceText: '',
   })
 }
 
@@ -243,6 +245,8 @@ describe('a run over a Jupyter notebook', () => {
                       },
                       verificationSteps: [],
                       limitations: [],
+                      language: 'unknown',
+                      sourceText: '',
                     }),
                   ],
                   notes: [],

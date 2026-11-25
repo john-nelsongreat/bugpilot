@@ -19,6 +19,8 @@ function finding(ruleId: string, file: string): AnalyzerFinding {
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'unknown',
+    sourceText: '',
   })
 }
 

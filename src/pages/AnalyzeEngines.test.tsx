@@ -88,6 +88,7 @@ const MANIFEST = {
 
 const FINDING: AnalyzerFinding = {
   id: 'f-abcdef12-3',
+  fingerprint: '003474d920d4d3313c6b7835cab54255ffbef400d6dd16bb3230d59f48852c06',
   ruleId: 'tree-sitter/syntax-error',
   analyzer: 'tree-sitter',
   tier: 'syntax',

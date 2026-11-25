@@ -1,6 +1,7 @@
 import type { DiagnosticConfidence } from '../../../diagnostics/types'
 import type { Severity } from '../../bugs/types'
 import type { AnalyzerFinding } from '../types'
+import { languageOf } from '../archive/classify'
 import { makeFinding } from '../analysis/finding'
 import { isPlaceholderValue, manualFix } from './context'
 
@@ -327,6 +328,10 @@ export function sensitiveFindings(target: SensitiveTarget): AnalyzerFinding[] {
       fix: FIX,
       verificationSteps: VERIFICATION,
       limitations: LIMITATIONS,
+      // The range covers nothing on purpose, so this fingerprint is the identity of the rule, the
+      // classified language and an empty span: stable across runs, and it commits to no file content.
+      language: languageOf(target.name, target.text ?? ''),
+      sourceText: target.text ?? '',
     }),
   ]
 }

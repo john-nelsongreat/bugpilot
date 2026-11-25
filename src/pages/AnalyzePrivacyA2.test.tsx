@@ -57,6 +57,7 @@ const SOURCE: ArchiveEntry = {
 
 const SECRET_FINDING: AnalyzerFinding = {
   id: 'f-secret-a2',
+  fingerprint: '003474d920d4d3313c6b7835cab54255ffbef400d6dd16bb3230d59f48852c06',
   ruleId: 'bugpilot/secret/credential-assignment',
   analyzer: 'bugpilot-rules',
   tier: 'pattern',
@@ -74,6 +75,7 @@ const SECRET_FINDING: AnalyzerFinding = {
 
 const RETRY_FINDING: AnalyzerFinding = {
   id: 'f-retry-a2',
+  fingerprint: '003474d920d4d3313c6b7835cab54255ffbef400d6dd16bb3230d59f48852c06',
   ruleId: 'bugpilot/generic/retry-literal',
   analyzer: 'bugpilot-rules',
   tier: 'pattern',

@@ -132,6 +132,8 @@ export function analyzeFile(entry: ArchiveEntry, options: AnalyzeFileOptions): F
             fix: hit.fix ?? null,
             verificationSteps: hit.verificationSteps ?? [],
             limitations: hit.limitations ?? [],
+            language: ruleFile.language,
+            sourceText: ruleFile.text,
           }),
         )
       }

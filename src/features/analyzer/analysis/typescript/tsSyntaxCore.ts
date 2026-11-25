@@ -1,5 +1,6 @@
 import * as ts from 'typescript'
 import { TS_SYNTAX_RULE_ID } from '../../rules/registry'
+import { languageOf } from '../../archive/classify'
 import type { AnalyzerFinding } from '../../types'
 import { makeFinding } from '../finding'
 
@@ -64,6 +65,10 @@ export function checkTypeScriptFile(name: string, text: string): AnalyzerFinding
         reason: `The TypeScript parser rejected this text with diagnostic TS${diagnostic.code}; syntax errors are deterministic.`,
       },
       file: name,
+      // The worker is handed a name and a text, so the language is classified here with the same
+      // shipped detector the archive guard uses; nothing else in this path knows the file.
+      language: languageOf(name, text),
+      sourceText: text,
       range: {
         startLine: position.line + 1,
         startColumn: position.character + 1,

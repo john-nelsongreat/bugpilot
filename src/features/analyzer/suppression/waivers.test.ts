@@ -25,6 +25,8 @@ function finding(file: string, ruleId: string, startLine: number): AnalyzerFindi
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'unknown',
+    sourceText: '',
   })
 }
 

@@ -25,6 +25,7 @@ function hostileAnalyzer(): AnalyzerClient {
       const files: FileAnalysis[] = entries.map((entry, index) => {
         const finding: AnalyzerFinding = {
           id: `f-${index}`,
+          fingerprint: '003474d920d4d3313c6b7835cab54255ffbef400d6dd16bb3230d59f48852c06',
           ruleId: 'bugpilot/test/hostile-name',
           analyzer: 'bugpilot-rules',
           tier: 'pattern',

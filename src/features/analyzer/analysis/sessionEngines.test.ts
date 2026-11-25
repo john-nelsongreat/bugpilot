@@ -52,6 +52,8 @@ function patternFinding(file: string, ruleId: string, startLine: number): Analyz
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'unknown',
+    sourceText: '',
   })
 }
 

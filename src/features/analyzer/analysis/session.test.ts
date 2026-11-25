@@ -41,6 +41,8 @@ function finding(file: string, ruleId = 'bugpilot/generic/todo-marker'): Analyze
     fix: null,
     verificationSteps: [],
     limitations: [],
+    language: 'unknown',
+    sourceText: '',
   })
 }
 

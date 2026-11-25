@@ -40,6 +40,7 @@ function finding(overrides: Partial<AnalyzerFinding> & Pick<AnalyzerFinding, 'id
     },
     verificationSteps: ['Search the file for the remaining marker.'],
     limitations: ['The rule cannot tell whether the task is already done.'],
+    fingerprint: '003474d920d4d3313c6b7835cab54255ffbef400d6dd16bb3230d59f48852c06',
     ...overrides,
   }
 }

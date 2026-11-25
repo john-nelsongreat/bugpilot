@@ -17,6 +17,7 @@ function source(name: string, text: string, language: ArchiveEntry['language']):
 function finding(id: string, file: string, ruleId: string): AnalyzerFinding {
   return {
     id,
+    fingerprint: '003474d920d4d3313c6b7835cab54255ffbef400d6dd16bb3230d59f48852c06',
     file,
     ruleId,
     analyzer: 'bugpilot-rules',
