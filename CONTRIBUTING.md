@@ -1,0 +1,66 @@
+# Contributing
+
+BugPilot is a local-first analyzer: the analysis runs in the browser tab, and every report has to stay
+honest about what it did not check. The rules below describe how this repository actually operates.
+
+## 1. Branch and merge model
+
+- Work happens on a task branch named `task-<item>-<slug>`, created from current `main` — for example
+  `task-an19-tsc-guard`, `task-45-timing-floor`.
+- The implementer pushes the task branch only. No feature commit goes directly to `main`.
+- A merge to `main` is a planner-verified fast-forward: the planner audits the branch, runs the full
+  suite, merges, and pushes `main`. Internal work opens no pull request, and nobody merges their own
+  branch.
+- Disclosure: the earlier wording "no direct commits to main" and "the owner authorises each merge" is
+  superseded for the planner seat by the owner's standing grant of 2026-11-24, which lets that seat
+  push to `main` and merge when it judges the work fit. The grant is standing and stays in force; this
+  section describes the workflow as it operates, not a per-merge approval step.
+
+## 2. Commit messages
+
+- Conventional Commits, as already practised: `feat:`, `fix:`, `test:`, `diag:`, `refactor:`, plus
+  `docs:` for documentation-only commits.
+- One logical change per commit.
+- The work item's id appears in the subject's scope or body, for example `refactor(analyzer): delete
+  the unused isTscCheckable guard (AN-19)`.
+
+## 3. Implementer gates before push
+
+- `npm run lint` — `oxlint --deny-warnings`, zero warnings and zero errors.
+- `npm run build` — `tsc -b && vite build`, so the type check is part of this gate.
+- `npx vitest run <files>` targeted at the modules the change touches, not the whole suite.
+- Every result is read from its own exit marker in a saved log, never inferred from a wrapper's exit
+  code or a task notification. Gate logs are archived outside the repository.
+- The full suite is CI's job on `main`, not the implementer's local step.
+
+## 4. CI policy
+
+CI runs on push to `main` and on pull requests (`.github/workflows/ci.yml`), and a task-branch push
+intentionally runs no CI: a task branch is never consumed, only `main` is, so every landing is
+adjudicated by the CI run its merge fires. Extending the push triggers to task branches would duplicate
+the implementer's local gates and invite a branch run to be misread as the merge gate.
+
+## 5. Rule-change bar
+
+A change to an analyzer rule — a new rule, a pattern widened or narrowed, a caveat edit, a retirement —
+merges only when both of these hold:
+
+1. Fixtures under `src/features/analyzer/rules/fixtures/` prove the rule fires on its annotated lines
+   and nowhere else on the benign corpus. Each fixture is an ordinary source file carrying
+   `ruleid: bugpilot/<rule>` on every line the rule must report and `ok: bugpilot/<rule>` on every line
+   it must stay quiet about; `src/features/analyzer/rules/annotationHarness.test.ts` drives the real
+   emit path and asserts, per rule, that the reported line set equals the annotated set — so an
+   unannotated hit fails the run. The corpus is derived from the shipped `ANALYZER_RULES`, which means a
+   rule added without fixtures turns that file red on its own.
+2. Any false-positive-cost census the item's plan entry requires is measured before the change and
+   recorded in that item's evidence.
+
+The annotation corpus covers the `ANALYZER_RULES` ids. Tree-sitter AST rules and sensitive-file-name
+rules are covered by their own suites (`src/features/analyzer/engines/astRules.test.ts`,
+`src/features/analyzer/rules/sensitiveFiles.test.ts`), and a change there carries the same bar through
+those suites' negative cases. The next rule change is the demonstration of this bar.
+
+## 6. Tags and governance
+
+- Tags are owner-reserved; no seat creates or moves a tag.
+- Loop and audit evidence lives outside this repository and never enters a commit.
