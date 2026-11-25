@@ -435,6 +435,26 @@ describe('engine file run', () => {
     await runEngineFile(entry('src/App.swift', 'struct A {}\n'), context())
     expect(vi.mocked(loadGrammar).mock.calls.at(-1)?.[0]).toBe<GrammarId>('swift')
   })
+
+  it('carries the batch macro index down to the syntax scan', async () => {
+    state.parse = () =>
+      tree(node({ text: 'ok', children: [node({ type: 'ERROR', text: 'CJSON_CDECL f(void) {', row: 1, error: true })] }))
+    state.diagnostics = []
+    const source = '#include "cJSON.h"\nCJSON_CDECL f(void) {\n'
+
+    const caveated = await runEngineFile(
+      entry('src/app.c', source),
+      context({ macroNames: new Set(['CJSON_CDECL']) }),
+    )
+    const plain = await runEngineFile(entry('src/app.c', source), context())
+
+    expect(caveated.hits.map((hit) => hit.ruleId)).toEqual(plain.hits.map((hit) => hit.ruleId))
+    expect(caveated.hits[0]?.confidence.reason).toContain('macro')
+    expect(caveated.hits[0]?.confidence.reason).toContain('CJSON_CDECL')
+    expect(plain.hits[0]?.confidence.reason).toBe(
+      'An ERROR node is what the parser reports when no rule matches, so the position is real but the cause is not.',
+    )
+  })
 })
 
 function hit(ruleId: string, startLine: number, level: EngineHit['confidence']['level']): EngineHit {

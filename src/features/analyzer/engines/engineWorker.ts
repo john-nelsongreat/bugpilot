@@ -1,6 +1,7 @@
 import type { WorkerScope } from '../analysis/analyzerProtocol'
 import './assets'
 import { probeWebAssembly, type WebAssemblyProbe } from './featureProbe'
+import { collectMacroNames } from './macroIndex'
 import {
   DEFAULT_ENGINE_LIMITS,
   type EngineFileResult,
@@ -64,6 +65,9 @@ export function startEngineWorker(scope: WorkerScope, deps: EngineWorkerDeps = R
     const runStartedAt = Date.now()
     const files: EngineFileResult[] = []
     const allNames = message.entries.map((entry) => entry.name)
+    // One index for the whole batch: `engineClient` posts every entry of the run in a single message,
+    // so this is the analysed file set, and a macro defined in one file explains the error in another.
+    const macroNames = collectMacroNames(message.entries)
 
     try {
       probeResult ??= await deps.probe()
@@ -98,6 +102,7 @@ export function startEngineWorker(scope: WorkerScope, deps: EngineWorkerDeps = R
             limits,
             signal: controller.signal,
             runStartedAt,
+            macroNames,
             onDownloading: (url) => {
               post({ type: 'downloading', id: message.id, url })
             },

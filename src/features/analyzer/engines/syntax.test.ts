@@ -347,3 +347,105 @@ describe('second location: the block the parser could not close', () => {
     expect(hit.evidence[1].quote).toContain('redacted')
   })
 })
+
+// AN-10 (M-08R §6 filter C4): an ERROR region whose choked token is a `#define` name from the analysed
+// file set gains a reason sentence. Existence, level, severity, rule id and message must not move — a
+// reason the census can find, not a finding the user loses.
+describe('macro caveat on an ERROR region', () => {
+  const GENERIC = 'An ERROR node is what the parser reports when no rule matches, so the position is real but the cause is not.'
+  const MACROS = new Set(['CJSON_CDECL', 'UNITY_PTR_ATTRIBUTE'])
+  const CDECL_TEXT = 'CJSON_PUBLIC(void) CJSON_CDECL f(void) {\n'
+  const cdeclRoot = () => node({ text: 'CJSON_CDECL f(void) {', error: true, row: 0, column: 18 })
+
+  it('names the macro in the confidence reason and changes nothing else about the finding', () => {
+    const hit = scanSyntax({ file: ruleFile(CDECL_TEXT, 'c'), root: cdeclRoot(), grammar: 'c', macroNames: MACROS }).hits[0]
+    expect(hit?.ruleId).toBe('tree-sitter/syntax-error')
+    expect(hit?.severity).toBe('High')
+    expect(hit?.confidence.level).toBe('medium')
+    expect(hit?.message).toBe('Syntax error near "CJSON_CDECL" at line 1.')
+    expect(hit?.confidence.reason.startsWith(GENERIC)).toBe(true)
+    expect(hit?.confidence.reason).toContain('macro')
+    expect(hit?.confidence.reason).toContain('CJSON_CDECL')
+  })
+
+  it('leaves the reason byte-identical when the choked token is punctuation', () => {
+    const text = 'int main(void) {\n  return 0\n}\n'
+    const build = () => node({ text: ';', error: true, row: 2, column: 11 })
+    const caveated = scanSyntax({ file: ruleFile(text, 'c'), root: build(), grammar: 'c', macroNames: MACROS })
+    const plain = scanSyntax({ file: ruleFile(text, 'c'), root: build(), grammar: 'c' })
+    expect(plain.hits[0]?.confidence.reason).toBe(GENERIC)
+    expect(caveated).toEqual(plain)
+  })
+
+  it('behaves like today when no index is passed and when the index is empty', () => {
+    const absent = scanSyntax({ file: ruleFile(CDECL_TEXT, 'c'), root: cdeclRoot(), grammar: 'c' })
+    const empty = scanSyntax({ file: ruleFile(CDECL_TEXT, 'c'), root: cdeclRoot(), grammar: 'c', macroNames: new Set<string>() })
+    expect(absent.hits[0]?.confidence.reason).toBe(GENERIC)
+    expect(empty).toEqual(absent)
+  })
+
+  it('stays out of a MISSING region', () => {
+    // The error region must not cover most of the file, or the "the grammar stopped understanding
+    // almost immediately" guard returns no finding at all and the comparison proves nothing.
+    const text = 'printf("x"\nint more = 1;\nint more2 = 2;\n'
+    const build = () => node({ type: 'MISSING ")"', text: 'MISSING ")"', missing: true, row: 0, column: 5 })
+    const caveated = scanSyntax({ file: ruleFile(text, 'c'), root: build(), grammar: 'c', macroNames: new Set(['printf', 'CJSON_CDECL']) })
+    const plain = scanSyntax({ file: ruleFile(text, 'c'), root: build(), grammar: 'c' })
+    expect(plain.hits).toHaveLength(1)
+    expect(caveated).toEqual(plain)
+    expect(plain.hits[0]?.confidence.reason).toContain('macro constructs are a known cause')
+  })
+
+  it('stays out of a grammar that was never measured macro-blind', () => {
+    const text = 'CJSON_CDECL x = 1\nint y = 2;\nint z = 3;\n'
+    const build = () => node({ text: 'CJSON_CDECL x = 1', error: true, row: 0 })
+    const caveated = scanSyntax({ file: ruleFile(text, 'java'), root: build(), grammar: 'java', macroNames: MACROS })
+    const plain = scanSyntax({ file: ruleFile(text, 'java'), root: build(), grammar: 'java' })
+    expect(plain.hits).toHaveLength(1)
+    expect(caveated).toEqual(plain)
+    expect(caveated.hits[0]?.confidence.reason).toBe(GENERIC)
+  })
+
+  it('matches the macro name in full but only repeats the token the message already shows', () => {
+    const long = 'UNITY_EXPECTATION_ATTRIBUTE_NAME_LONGER_THAN_DISPLAY'
+    // Row 1, not row 0: an error region on the first line that covers most of the file is the
+    // "the grammar stopped understanding immediately" case and produces no finding at all.
+    const text = `int head = 1;\n${long} int x;\nint tail = 2;\n`
+    const root = node({ text: `${long} int x;`, error: true, row: 1 })
+    const hit = scanSyntax({ file: ruleFile(text, 'c'), root, grammar: 'c', macroNames: new Set([long]) }).hits[0]
+    expect(hit?.confidence.reason).toContain('macro')
+    expect(hit?.message).toContain(`${long.slice(0, 24)}…`)
+    expect(hit?.confidence.reason).not.toContain(long)
+  })
+
+  it('caveats a credential-shaped macro name without copying it into the report', () => {
+    const text = 'SERVICE_TOKEN int x;\nint y = 2;\nint z = 3;\n'
+    const root = node({ text: 'SERVICE_TOKEN int x;', error: true, row: 0 })
+    const hit = scanSyntax({ file: ruleFile(text, 'c'), root, grammar: 'c', macroNames: new Set(['SERVICE_TOKEN']) }).hits[0]
+    expect(hit?.confidence.reason).toContain('macro')
+    expect(hit?.confidence.reason).not.toContain('SERVICE_TOKEN')
+    expect(hit?.message).not.toContain('SERVICE_TOKEN')
+  })
+
+  it('adds the sentence to the many-regions reason without touching its limitations', () => {
+    const text = 'CJSON_CDECL x = 1\n'.repeat(6)
+    const build = () =>
+      node({
+        children: Array.from({ length: 6 }, (_, index) =>
+          node({ text: 'CJSON_CDECL x = 1', error: true, row: index, startIndex: index * 5 }),
+        ),
+      })
+    const MANY = 'Several error regions mean the parser lost its place; the first one is the most trustworthy.'
+    const plain = scanSyntax({ file: ruleFile(text, 'c'), root: build(), grammar: 'c' })
+    const caveated = scanSyntax({ file: ruleFile(text, 'c'), root: build(), grammar: 'c', macroNames: MACROS })
+    expect(plain.hits).toHaveLength(6)
+    for (const hit of plain.hits) expect(hit.confidence.reason).toBe(MANY)
+    for (const hit of caveated.hits) {
+      expect(hit.confidence.reason.startsWith(MANY)).toBe(true)
+      expect(hit.confidence.reason).toContain('macro')
+      expect(hit.confidence.level).toBe('medium')
+      expect(hit.limitations.join(' ')).toContain('later positions are guesses')
+      expect(hit.limitations).toEqual(plain.hits[0]?.limitations)
+    }
+  })
+})

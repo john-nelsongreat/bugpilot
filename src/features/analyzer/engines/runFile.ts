@@ -24,6 +24,12 @@ export interface EngineRunContext {
    * progress stamps has a owner. Optional: callers that do not pass it get identical behaviour.
    */
   onStage?: (stage: string, detail?: string) => void
+  /**
+   * AN-10: the macro names defined anywhere in the batch this file belongs to, so a syntax error
+   * that stops on one can say so. Optional, and a caller that passes a per-file subset would be
+   * worse off than one that passes nothing: the cross-file case is the one being explained.
+   */
+  macroNames?: ReadonlySet<string>
 }
 
 function parserFor(grammar: GrammarId, language: Language): Parser {
@@ -154,7 +160,12 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
           result.notes.push('The parser returned no tree for this file.')
         } else {
           const root = tree.rootNode
-          const syntax = scanSyntax({ file, root: root as unknown as SyntaxNode, grammar: profile.grammar })
+          const syntax = scanSyntax({
+            file,
+            root: root as unknown as SyntaxNode,
+            grammar: profile.grammar,
+            macroNames: ctx.macroNames,
+          })
           ctx.onStage?.('scan-returned', syntax.understood ? 'understood' : 'not-understood')
           result.parse = syntax.understood ? 'parsed' : 'grammar-did-not-understand'
           result.notes.push(...syntax.notes)

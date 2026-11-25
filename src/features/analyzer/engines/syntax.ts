@@ -95,6 +95,15 @@ function firstToken(node: SyntaxNode): string {
   return token.length > 24 ? `${token.slice(0, 24)}…` : token
 }
 
+/**
+ * The same first word `firstToken` displays, but before redaction and truncation, so a macro whose
+ * name is longer than the display limit is still recognised. Never written into a report: the
+ * redacted, truncated form is the only one a sentence may quote.
+ */
+function firstWord(node: SyntaxNode): string {
+  return node.text.replace(/\s+/g, ' ').trim().split(' ')[0] ?? ''
+}
+
 // --- second location: the block the parser could not close ---
 
 interface LexerConfig {
@@ -387,6 +396,13 @@ export interface SyntaxScanInput {
   /** Grammar directory name, used for the untrusted-grammar table. */
   grammar: string
   maxHits?: number
+  /**
+   * Macro names `#define`d anywhere in the analysed file set (`collectMacroNames` builds it). An
+   * absent or empty set leaves every finding byte-identical to the behaviour before it existed: the
+   * field only ever adds a sentence to one reason, and a caller that cannot supply the whole batch
+   * is better off supplying nothing than a per-file subset.
+   */
+  macroNames?: ReadonlySet<string>
 }
 
 export interface SyntaxScanResult {
@@ -523,6 +539,17 @@ export function scanSyntax(input: SyntaxScanInput): SyntaxScanResult {
     // the file, so the finding stays and the claim shrinks — same shape as the syntax-error cap
     // in `astRules.ts:182-185`.
     const unreliableMissing = region.missing && MACRO_BLIND_MISSING_TOKEN_GRAMMARS.has(input.grammar)
+    // C4 (M-08R §6): when the token an ERROR region chokes on is a macro the analysed file set
+    // defines, the stop is at least partly this grammar's measured blindness instead of the
+    // author's mistake. Only the reason gains a sentence; the level, severity and rule id are the
+    // ones the finding already had, so nothing is suppressed, added or re-ranked.
+    const chokedOnMacro =
+      !region.missing &&
+      MACRO_BLIND_MISSING_TOKEN_GRAMMARS.has(input.grammar) &&
+      input.macroNames?.has(firstWord(region.node)) === true
+    const macroSentence = chokedOnMacro
+      ? ` The token it stopped on, "${token}", is a macro defined in the analysed file set, and this grammar is measured to go blind on macro constructs, so the parse may have failed on the macro rather than on a mistake in this line.`
+      : ''
     const confidence: EngineHit['confidence'] = unreliableMissing
       ? {
           level: 'medium',
@@ -533,8 +560,8 @@ export function scanSyntax(input: SyntaxScanInput): SyntaxScanResult {
           reason: region.missing
             ? 'The grammar names the exact token it expected at this position, which is a strong signal.'
             : manyErrors
-              ? 'Several error regions mean the parser lost its place; the first one is the most trustworthy.'
-              : 'An ERROR node is what the parser reports when no rule matches, so the position is real but the cause is not.',
+              ? `Several error regions mean the parser lost its place; the first one is the most trustworthy.${macroSentence}`
+              : `An ERROR node is what the parser reports when no rule matches, so the position is real but the cause is not.${macroSentence}`,
         }
 
     hits.push({

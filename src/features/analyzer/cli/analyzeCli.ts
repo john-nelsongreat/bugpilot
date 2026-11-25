@@ -16,6 +16,7 @@ import type { ArchiveEntry } from '../archive/bounds'
 import { probeWebAssembly } from '../engines/featureProbe'
 import { DEFAULT_ENGINE_LIMITS, type EngineFileResult, type EngineRunResult } from '../engines/protocol'
 import { configureEngineSources } from '../engines/engineSources'
+import { collectMacroNames } from '../engines/macroIndex'
 import { runEngineFile } from '../engines/runFile'
 import { startNodeAssets } from './nodeAssets'
 
@@ -115,6 +116,10 @@ export async function analyzeMain(argv: readonly string[]): Promise<number> {
   configureEngineSources(assets.engineSourcesConfig())
 
   const runStartedAt = Date.now()
+  // AN-10: one macro index for the whole file set, built before the loop, so a `#define` in a header
+  // explains the syntax error in the file that chokes on it. The corpus census runs through this CLI,
+  // which is why the index has to be assembled here and not only in the browser worker.
+  const macroNames = collectMacroNames(entries)
   const files: EngineFileResult[] = []
   try {
     for (const [index, entry] of entries.entries()) {
@@ -126,6 +131,7 @@ export async function analyzeMain(argv: readonly string[]): Promise<number> {
         await runEngineFile(entry, {
           limits: DEFAULT_ENGINE_LIMITS,
           runStartedAt,
+          macroNames,
           onStage: (stage, detail) => {
             process.stderr.write(
               `#stage ${tag} ${stage}${detail === undefined ? '' : ` ${detail}`} t=${performance.now().toFixed(1)}\n`,

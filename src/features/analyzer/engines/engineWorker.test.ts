@@ -259,4 +259,27 @@ describe('engine worker', () => {
     expect(runFile).toHaveBeenCalledTimes(1)
     expect(posted.at(-1)).toMatchObject({ type: 'done', result: { cancelled: false, filesNotRun: [] } })
   })
+
+  it('hands every file in the batch one index of the macros the whole batch defines', async () => {
+    const seen: Array<ReadonlySet<string> | undefined> = []
+    const runFile = vi.fn(async (file: ArchiveEntry, ctx: EngineRunContext) => {
+      seen.push(ctx.macroNames)
+      return fileResult(file.name)
+    })
+    const deps = { probe: async () => OK_PROBE, runFile } as unknown as EngineWorkerDeps
+    const { scope, send } = fakeScope()
+    startEngineWorker(scope, deps)
+
+    await send(
+      analyseMessage([
+        entry('src/unity_internals.h', '#define UNITY_WEAK_ATTRIBUTE __attribute__((weak))\n'),
+        entry('src/unity.h', 'void UNITY_WEAK_ATTRIBUTE setUp(void) { }\n'),
+      ]),
+    )
+
+    // `unity.h` defines nothing itself; the name it chokes on comes from the header parsed before it.
+    expect(seen).toHaveLength(2)
+    expect([...(seen[1] ?? [])]).toContain('UNITY_WEAK_ATTRIBUTE')
+    expect(seen[0]).toBe(seen[1])
+  })
 })
