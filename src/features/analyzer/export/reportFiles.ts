@@ -1,4 +1,5 @@
 import type { Severity } from '../../bugs/types'
+import type { IgnoreRecord } from '../ignores/store'
 import type { AnalyzerFinding, AnalyzerReport } from '../types'
 import {
   codeFenceFor,
@@ -9,14 +10,60 @@ import {
 
 const SNIPPET_EXCLUDED_NOTE = 'Evidence quotes were excluded from this export because code snippets were not included.'
 
+/** The per-finding marker shape. Named `ignore`, never `suppress`: `truncated.suppressed` already means "the hit cap dropped this finding". */
+export interface ExportedIgnore {
+  reason: string
+  at: string
+  ruleId: string
+}
+
+export interface ExportedFinding extends AnalyzerFinding {
+  ignored?: true
+  ignore?: ExportedIgnore
+}
+
+export interface ExportedReport extends Omit<AnalyzerReport, 'findings'> {
+  findings: ExportedFinding[]
+}
+
+export type IgnoreMap = ReadonlyMap<string, IgnoreRecord>
+
+/**
+ * The map is keyed by the finding `fingerprint`, the content identity the store records as its event
+ * `id` (§2a), so an ignore survives the rename or move that changes `finding.id`. Two findings that
+ * share a rule, language and span text therefore share one ignore: that is what content identity buys,
+ * and it is stated here rather than left to chance.
+ */
+function ignoreOf(finding: AnalyzerFinding, ignores?: IgnoreMap): ExportedIgnore | null {
+  const record = ignores?.get(finding.fingerprint)
+  if (record) return { reason: record.reason, at: record.at, ruleId: record.ruleId }
+  return (finding as ExportedFinding).ignore ?? null
+}
+
 /**
  * The on-screen report keeps evidence so findings can be checked in place. An export only
  * keeps it when the user ticked the snippet box; otherwise every evidence quote is dropped.
+ * An ignored finding gains the `ignored`/`ignore` marker and stays in the list: a dismissal has
+ * to be visible in the data, and a live finding gains no key at all so an unmarked export cannot
+ * be read as "everything was reviewed and kept".
  */
-export function reportForExport(report: AnalyzerReport, includeSnippets: boolean): AnalyzerReport {
-  const findings: AnalyzerFinding[] = includeSnippets
-    ? report.findings
-    : report.findings.map((finding) => ({ ...finding, evidence: [] }))
+export function reportForExport(
+  report: AnalyzerReport,
+  includeSnippets: boolean,
+  ignores?: IgnoreMap,
+): ExportedReport {
+  const marked = ignores !== undefined && ignores.size > 0
+  const findings: ExportedFinding[] = !marked
+    ? includeSnippets
+      ? report.findings
+      : report.findings.map((finding) => ({ ...finding, evidence: [] }))
+    : report.findings.map((finding) => {
+        const record = ignores.get(finding.fingerprint)
+        const stamped: ExportedFinding = record
+          ? { ...finding, ignored: true, ignore: { reason: record.reason, at: record.at, ruleId: record.ruleId } }
+          : { ...finding }
+        return includeSnippets ? stamped : { ...stamped, evidence: [] }
+      })
   return {
     ...report,
     includeSnippets,
@@ -34,11 +81,84 @@ function codeSpan(value: string): string {
   return `\`${sanitizeForDisplay(value).replace(/`/g, '\\`')}\``
 }
 
-export function renderReportMarkdown(report: AnalyzerReport): string {
+type Push = (line?: string) => void
+
+/** One finding, verbatim as it has always rendered, plus the two ignore lines when it is ignored. */
+function pushFindingBlock(push: Push, finding: AnalyzerFinding, ignore: ExportedIgnore | null): void {
+  push(`#### ${escapeMarkdown(finding.severity)}: ${escapeMarkdown(finding.message)}`)
+  push()
+  push(`- Rule: ${codeSpan(finding.ruleId)}`)
+  push(`- Tier: ${escapeMarkdown(finding.tier)}`)
+  push(`- Analyzer: ${escapeMarkdown(finding.analyzer)}`)
+  push(`- Confidence: ${escapeMarkdown(finding.confidence.level)} — ${escapeMarkdown(finding.confidence.reason)}`)
+  push(`- Location: line ${finding.range.startLine}${finding.range.startColumn ? `, column ${finding.range.startColumn}` : ''}`)
+  push(`- Finding id: ${codeSpan(finding.id)}`)
+  if (ignore) {
+    push(`- Ignored: ${escapeMarkdown(ignore.reason)}`)
+    push(`- Ignore recorded: ${escapeMarkdown(ignore.at)} (rule ${codeSpan(ignore.ruleId)})`)
+  }
+  push()
+  push(escapeMarkdown(finding.explanation))
+  push()
+  if (finding.evidence.length > 0) {
+    push('Evidence:')
+    push()
+    for (const evidence of finding.evidence) {
+      const location = evidence.lineNumber === undefined ? '' : ` (line ${evidence.lineNumber})`
+      push(`${escapeMarkdown(evidence.label)}${location}:`)
+      push()
+      const fence = codeFenceFor(evidence.quote)
+      push(fence)
+      push(sanitizeCodeForDisplay(evidence.quote))
+      push(fence)
+      push()
+    }
+  }
+  if (finding.fix) {
+    push(`Suggested direction (${escapeMarkdown(finding.fix.riskClass)}, not applied): ${escapeMarkdown(finding.fix.explanation)}`)
+    push()
+    push(`Where it may apply: ${escapeMarkdown(finding.fix.whereItMayApply)}`)
+    push()
+    push(`Risk: ${escapeMarkdown(finding.fix.riskReason)}`)
+    push()
+  } else {
+    push('No automatic fix is suggested for this finding.')
+    push()
+  }
+  if (finding.verificationSteps.length > 0) {
+    push('Verification steps:')
+    push()
+    for (const step of finding.verificationSteps) push(`1. ${escapeMarkdown(step)}`)
+    push()
+  }
+  if (finding.limitations.length > 0) {
+    push('Finding limitations:')
+    push()
+    for (const limitation of finding.limitations) push(`- ${escapeMarkdown(limitation)}`)
+    push()
+  }
+}
+
+/** Groups consecutive findings under one file heading, so each section re-opens its own grouping. */
+function pushFindings(push: Push, findings: readonly AnalyzerFinding[], ignores?: IgnoreMap): void {
+  let currentFile = ''
+  for (const finding of findings) {
+    if (finding.file !== currentFile) {
+      currentFile = finding.file
+      push(`### ${escapeMarkdown(currentFile)}`)
+      push()
+    }
+    pushFindingBlock(push, finding, ignoreOf(finding, ignores))
+  }
+}
+
+export function renderReportMarkdown(report: AnalyzerReport, ignores?: IgnoreMap): string {
   const lines: string[] = []
-  const push = (line = ''): void => {
+  const push: Push = (line = '') => {
     lines.push(line)
   }
+  const ignored = report.findings.filter((finding) => ignoreOf(finding, ignores) !== null)
+  const live = report.findings.filter((finding) => ignoreOf(finding, ignores) === null)
 
   push('# BugPilot code analysis report')
   push()
@@ -70,6 +190,7 @@ export function renderReportMarkdown(report: AnalyzerReport): string {
   push(`- Files skipped: ${report.session.skippedCount}`)
   push(`- Archive bytes: ${report.session.archiveBytes}`)
   push(`- Findings: ${report.summary.findings}`)
+  if (ignored.length > 0) push(`- Ignored: ${ignored.length}`)
   push(`- Code snippets in this export: ${report.includeSnippets ? 'yes' : 'no'}`)
   push()
 
@@ -87,63 +208,22 @@ export function renderReportMarkdown(report: AnalyzerReport): string {
   if (report.findings.length === 0) {
     push('No rule matched. That does not prove the files are correct; see the limitations below.')
     push()
+  } else if (live.length === 0) {
+    push(
+      `No un-ignored finding remains: all ${ignored.length} stored finding(s) are listed under "Ignored findings". ` +
+        'That does not prove the files are correct; see the limitations below.',
+    )
+    push()
   }
 
-  let currentFile = ''
-  for (const finding of report.findings) {
-    if (finding.file !== currentFile) {
-      currentFile = finding.file
-      push(`### ${escapeMarkdown(currentFile)}`)
-      push()
-    }
-    push(`#### ${escapeMarkdown(finding.severity)}: ${escapeMarkdown(finding.message)}`)
+  pushFindings(push, live, ignores)
+
+  if (ignored.length > 0) {
+    push('## Ignored findings')
     push()
-    push(`- Rule: ${codeSpan(finding.ruleId)}`)
-    push(`- Tier: ${escapeMarkdown(finding.tier)}`)
-    push(`- Analyzer: ${escapeMarkdown(finding.analyzer)}`)
-    push(`- Confidence: ${escapeMarkdown(finding.confidence.level)} — ${escapeMarkdown(finding.confidence.reason)}`)
-    push(`- Location: line ${finding.range.startLine}${finding.range.startColumn ? `, column ${finding.range.startColumn}` : ''}`)
-    push(`- Finding id: ${codeSpan(finding.id)}`)
+    push('These findings were dismissed on purpose. The reason below is the reviewer’s claim, not a verdict that the code is correct.')
     push()
-    push(escapeMarkdown(finding.explanation))
-    push()
-    if (finding.evidence.length > 0) {
-      push('Evidence:')
-      push()
-      for (const evidence of finding.evidence) {
-        const location = evidence.lineNumber === undefined ? '' : ` (line ${evidence.lineNumber})`
-        push(`${escapeMarkdown(evidence.label)}${location}:`)
-        push()
-        const fence = codeFenceFor(evidence.quote)
-        push(fence)
-        push(sanitizeCodeForDisplay(evidence.quote))
-        push(fence)
-        push()
-      }
-    }
-    if (finding.fix) {
-      push(`Suggested direction (${escapeMarkdown(finding.fix.riskClass)}, not applied): ${escapeMarkdown(finding.fix.explanation)}`)
-      push()
-      push(`Where it may apply: ${escapeMarkdown(finding.fix.whereItMayApply)}`)
-      push()
-      push(`Risk: ${escapeMarkdown(finding.fix.riskReason)}`)
-      push()
-    } else {
-      push('No automatic fix is suggested for this finding.')
-      push()
-    }
-    if (finding.verificationSteps.length > 0) {
-      push('Verification steps:')
-      push()
-      for (const step of finding.verificationSteps) push(`1. ${escapeMarkdown(step)}`)
-      push()
-    }
-    if (finding.limitations.length > 0) {
-      push('Finding limitations:')
-      push()
-      for (const limitation of finding.limitations) push(`- ${escapeMarkdown(limitation)}`)
-      push()
-    }
+    pushFindings(push, ignored, ignores)
   }
 
   push('## Coverage')
@@ -201,17 +281,26 @@ export type DownloadReportFile = (
 ) => void
 
 /** Builds one file in the tab and hands it to the browser's download flow. */
-export function downloadReportMarkdown(report: AnalyzerReport, includeSnippets: boolean): void {
-  const prepared = reportForExport(report, includeSnippets)
+export function downloadReportMarkdown(
+  report: AnalyzerReport,
+  includeSnippets: boolean,
+  ignores?: IgnoreMap,
+): void {
+  const prepared = reportForExport(report, includeSnippets, ignores)
   downloadTextFile(
     `${reportFileStem(prepared.generatedAt)}.md`,
+    // The prepared report already carries the marker, so the map is not needed a second time.
     renderReportMarkdown(prepared),
     'text/markdown;charset=utf-8',
   )
 }
 
-export function downloadReportJson(report: AnalyzerReport, includeSnippets: boolean): void {
-  const prepared = reportForExport(report, includeSnippets)
+export function downloadReportJson(
+  report: AnalyzerReport,
+  includeSnippets: boolean,
+  ignores?: IgnoreMap,
+): void {
+  const prepared = reportForExport(report, includeSnippets, ignores)
   downloadTextFile(
     `${reportFileStem(prepared.generatedAt)}.json`,
     JSON.stringify(prepared, null, 2),
@@ -235,28 +324,46 @@ const SARIF_LEVEL_BY_SEVERITY: Record<Severity, SarifLevel> = {
  * quotes, fixes and limitations stay out of the payload: the JSON export remains the channel
  * that carries the honesty lines. Rule descriptors reuse the rule ids already in the report
  * model; no rule catalog is imported here so the page chunk stays free of the rule modules.
+ *
+ * An ignored result keeps its place in `results[]` and gains `suppressions[]`, the field the
+ * SARIF 2.1.0 spec defines for a dismissed result. The word "suppression" is the standard's, not
+ * ours: our own formats use `ignored`/`ignore`, and `truncated.suppressed` still means the hit cap.
  */
-export function renderReportSarif(report: AnalyzerReport): string {
+export function renderReportSarif(report: AnalyzerReport, ignores?: IgnoreMap): string {
   const ruleIds = Array.from(new Set(report.findings.map((finding) => finding.ruleId))).sort()
-  const results = report.findings.map((finding) => ({
-    ruleId: finding.ruleId,
-    ruleIndex: ruleIds.indexOf(finding.ruleId),
-    level: SARIF_LEVEL_BY_SEVERITY[finding.severity],
-    message: { text: finding.message },
-    locations: [
-      {
-        physicalLocation: {
-          artifactLocation: { uri: finding.file.split('/').map(encodeURIComponent).join('/') },
-          region: {
-            startLine: finding.range.startLine,
-            ...(finding.range.startColumn === undefined ? {} : { startColumn: finding.range.startColumn }),
-            endLine: finding.range.endLine,
-            ...(finding.range.endColumn === undefined ? {} : { endColumn: finding.range.endColumn }),
+  const results = report.findings.map((finding) => {
+    const ignore = ignoreOf(finding, ignores)
+    return {
+      ruleId: finding.ruleId,
+      ruleIndex: ruleIds.indexOf(finding.ruleId),
+      level: SARIF_LEVEL_BY_SEVERITY[finding.severity],
+      message: { text: finding.message },
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: finding.file.split('/').map(encodeURIComponent).join('/') },
+            region: {
+              startLine: finding.range.startLine,
+              ...(finding.range.startColumn === undefined ? {} : { startColumn: finding.range.startColumn }),
+              endLine: finding.range.endLine,
+              ...(finding.range.endColumn === undefined ? {} : { endColumn: finding.range.endColumn }),
+            },
           },
         },
-      },
-    ],
-  }))
+      ],
+      ...(ignore
+        ? {
+            suppressions: [
+              {
+                kind: 'external',
+                status: 'accepted',
+                justification: `${sanitizeForDisplay(ignore.reason)} (ignored ${ignore.at})`,
+              },
+            ],
+          }
+        : {}),
+    }
+  })
   return JSON.stringify(
     {
       $schema: SARIF_SCHEMA,
@@ -279,10 +386,10 @@ export function renderReportSarif(report: AnalyzerReport): string {
 }
 
 /** Same download flow as the Markdown and JSON exports, with the `.sarif` extension. */
-export function downloadReportSarif(report: AnalyzerReport): void {
+export function downloadReportSarif(report: AnalyzerReport, ignores?: IgnoreMap): void {
   downloadTextFile(
     `${reportFileStem(report.generatedAt)}.sarif`,
-    renderReportSarif(report),
+    renderReportSarif(report, ignores),
     'application/json;charset=utf-8',
   )
 }

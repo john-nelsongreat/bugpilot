@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { Severity } from '../../bugs/types'
+import { fingerprintOf } from '../identity/fingerprint'
+import type { IgnoreRecord } from '../ignores/store'
 import type { AnalyzerFinding, AnalyzerReport } from '../types'
 import { renderReportMarkdown, renderReportSarif, reportFileStem, reportForExport } from './reportFiles'
 
@@ -270,5 +273,190 @@ describe('SARIF export', () => {
 
     expect(run.tool.driver.rules).toEqual([])
     expect(run.results).toEqual([])
+  })
+})
+
+// L4-2: an exported report must mark, never hide, an ignore. The three writers take an optional
+// fingerprint -> IgnoreRecord map (the same identity the store records as its event id), and a report
+// rendered without one has to come out byte-for-byte as it did before the map existed — which is what
+// the recorded base digests below test.
+const FP_SECOND = fingerprintOf({
+  ruleId: 'bugpilot/generic/todo-comment',
+  language: 'typescript',
+  spanText: 'TODO: revisit after the split',
+})
+const FP_THIRD = fingerprintOf({
+  ruleId: 'bugpilot/typescript/unreachable-code',
+  language: 'typescript',
+  spanText: 'return unreachable()',
+})
+
+const MIXED_REPORT: AnalyzerReport = {
+  ...REPORT,
+  findings: [
+    REPORT.findings[0],
+    {
+      ...REPORT.findings[0],
+      id: 'f-22222222-2',
+      fingerprint: FP_SECOND,
+      ruleId: 'bugpilot/generic/todo-comment',
+      message: 'TODO comment left in the source.',
+      file: 'src/other.ts',
+    },
+    {
+      ...REPORT.findings[0],
+      id: 'f-33333333-3',
+      fingerprint: FP_THIRD,
+      ruleId: 'bugpilot/typescript/unreachable-code',
+      message: 'Code after the return is never run.',
+      file: 'src/third.ts',
+    },
+  ],
+}
+
+const IGNORED_FIRST: IgnoreRecord = {
+  ruleId: 'bugpilot/generic/merge-conflict-markers',
+  language: 'typescript',
+  projectId: null,
+  reason: 'The marker is intentional in the vendored copy.',
+  at: '2026-02-04T05:06:07.000Z',
+}
+
+const IGNORED_THIRD: IgnoreRecord = {
+  ruleId: 'bugpilot/typescript/unreachable-code',
+  language: 'typescript',
+  projectId: null,
+  reason: 'Tracked separately as BUG-41.',
+  at: '2026-02-05T05:06:07.000Z',
+}
+
+const IGNORES = new Map<string, IgnoreRecord>([
+  [REPORT.findings[0].fingerprint, IGNORED_FIRST],
+  [FP_THIRD, IGNORED_THIRD],
+])
+
+function pin(text: string): { bytes: number; sha256: string } {
+  return { bytes: Buffer.byteLength(text, 'utf8'), sha256: createHash('sha256').update(text, 'utf8').digest('hex') }
+}
+
+// Recorded by rendering THIS fixture against the base blob checked out into the worktree
+// (7277548:src/features/analyzer/export/reportFiles.ts, bytes=10219 LF=288 CR=0
+// sha16=859fcaa94338fb00), before the implementation was restored; see l4-base-digest.log.
+// The same fixture rendered with no ignore map must stay these bytes before the change and after it.
+const RECORDED_BASE: Record<'markdown' | 'json' | 'sarif', { bytes: number; sha256: string }> = {
+  markdown: { bytes: 2784, sha256: '93e0428ddd8162413112bb33700196b3884f44608de5c4fd2172478af26b25a6' },
+  json: { bytes: 5395, sha256: 'a17303ad77798df0419a5d1d5e8aef55b9f1e04f8339f50d83d6108e3389e330' },
+  sarif: { bytes: 2729, sha256: 'e64a7848217bcfa313749f252ce29c4fab9de5094ba66ec908fd5684d561fb58' },
+}
+
+describe('ignored findings in the exports (L4-2)', () => {
+  it('marks an ignored finding with ignored and an ignore block in the exported JSON', () => {
+    const prepared = JSON.parse(JSON.stringify(reportForExport(MIXED_REPORT, false, IGNORES))) as {
+      findings: ({ ignored?: boolean; ignore?: IgnoreRecord } & Record<string, unknown>)[]
+    }
+
+    expect(prepared.findings).toHaveLength(3)
+    expect(prepared.findings[0].ignored).toBe(true)
+    expect(prepared.findings[0].ignore).toEqual({
+      reason: IGNORED_FIRST.reason,
+      at: IGNORED_FIRST.at,
+      ruleId: IGNORED_FIRST.ruleId,
+    })
+    expect(prepared.findings[2].ignored).toBe(true)
+    expect(prepared.findings[2].ignore).toEqual({
+      reason: IGNORED_THIRD.reason,
+      at: IGNORED_THIRD.at,
+      ruleId: IGNORED_THIRD.ruleId,
+    })
+    // Marking is an addition, not a re-shape: a live finding keeps no `ignored` key at all, so a
+    // consumer cannot read an unmarked export as "everything was reviewed and kept".
+    expect('ignored' in prepared.findings[1]).toBe(false)
+    expect('ignore' in prepared.findings[1]).toBe(false)
+    // Snippets off still empties evidence on a live finding, and only that: nothing is added.
+    expect(prepared.findings[1]).toEqual({ ...MIXED_REPORT.findings[1], evidence: [] })
+    const withSnippets = reportForExport(MIXED_REPORT, true, IGNORES)
+    expect(withSnippets.findings[1]).toEqual(MIXED_REPORT.findings[1])
+    // The key is content identity, not the per-run id: an id-keyed map marks nothing, the live
+    // finding's own fingerprint is genuinely absent from IGNORES, and an unknown fingerprint cannot
+    // fabricate a marking.
+    const idKeyed = new Map<string, IgnoreRecord>([[MIXED_REPORT.findings[0].id, IGNORED_FIRST]])
+    expect('ignored' in reportForExport(MIXED_REPORT, false, idKeyed).findings[0]).toBe(false)
+    expect(MIXED_REPORT.findings[1].fingerprint).toBe(FP_SECOND)
+    const unknownKeyed = new Map<string, IgnoreRecord>([[`${FP_SECOND}0`, IGNORED_FIRST]])
+    expect('ignored' in reportForExport(MIXED_REPORT, false, unknownKeyed).findings[1]).toBe(false)
+  })
+
+  it('moves ignored findings to an Ignored findings section and drops nothing from the report', () => {
+    const markdown = renderReportMarkdown(MIXED_REPORT, IGNORES)
+    const live = markdown.slice(markdown.indexOf('## Findings'), markdown.indexOf('## Ignored findings'))
+    const ignoredSection = markdown.slice(
+      markdown.indexOf('## Ignored findings'),
+      markdown.indexOf('## Coverage'),
+    )
+
+    expect(markdown).toContain('- Ignored: 2')
+    expect(markdown.indexOf('## Findings')).toBeLessThan(markdown.indexOf('## Ignored findings'))
+    expect(markdown.indexOf('## Ignored findings')).toBeLessThan(markdown.indexOf('## Coverage'))
+    expect(live.split('\n#### ').length - 1).toBe(1)
+    expect(live).toContain('TODO comment left in the source.')
+    expect(ignoredSection.split('\n#### ').length - 1).toBe(2)
+    expect(ignoredSection).toContain('Merge conflict marker left in the file.')
+    expect(ignoredSection).toContain('Code after the return is never run.')
+    expect(ignoredSection).toContain(IGNORED_FIRST.reason)
+    expect(ignoredSection).toContain(IGNORED_THIRD.at)
+    expect(markdown.split('\n#### ').length - 1).toBe(3)
+  })
+
+  it('keeps an ignored result in results and adds a suppression entry in SARIF', () => {
+    const parsed = JSON.parse(renderReportSarif(MIXED_REPORT, IGNORES)) as {
+      runs: {
+        results: ({ suppressions?: { kind: string; status: string; justification: string }[] } & Record<
+          string,
+          unknown
+        >)[]
+      }[]
+    }
+    const results = parsed.runs[0].results
+
+    expect(results).toHaveLength(3)
+    expect(results.map((result) => result.ruleId)).toEqual([
+      'bugpilot/generic/merge-conflict-markers',
+      'bugpilot/generic/todo-comment',
+      'bugpilot/typescript/unreachable-code',
+    ])
+    expect(results[0].suppressions).toEqual([
+      {
+        kind: 'external',
+        status: 'accepted',
+        justification: `${IGNORED_FIRST.reason} (ignored ${IGNORED_FIRST.at})`,
+      },
+    ])
+    expect(results[2].suppressions).toEqual([
+      {
+        kind: 'external',
+        status: 'accepted',
+        justification: `${IGNORED_THIRD.reason} (ignored ${IGNORED_THIRD.at})`,
+      },
+    ])
+    expect('suppressions' in results[1]).toBe(false)
+  })
+
+  it('renders a report with no ignored findings byte-identically to the recorded base digests', () => {
+    const arms = [
+      reportForExport(MIXED_REPORT, false),
+      reportForExport(MIXED_REPORT, false, undefined),
+      reportForExport(MIXED_REPORT, false, new Map<string, IgnoreRecord>()),
+    ]
+    const measured = {
+      markdown: pin(renderReportMarkdown(arms[0])),
+      json: pin(JSON.stringify(arms[1], null, 2)),
+      sarif: pin(renderReportSarif(arms[2])),
+    }
+
+    // All three no-map arms must be identical to each other, not merely to a constant the change
+    // re-measured: an optional argument may not change the bytes when it is absent.
+    expect(renderReportMarkdown(arms[0])).toBe(renderReportMarkdown(arms[1]))
+    expect(renderReportSarif(arms[0])).toBe(renderReportSarif(arms[2]))
+    expect(measured).toEqual(RECORDED_BASE)
   })
 })
