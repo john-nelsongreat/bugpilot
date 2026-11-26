@@ -4,7 +4,13 @@ import type { Severity } from '../../bugs/types'
 import { fingerprintOf } from '../identity/fingerprint'
 import type { IgnoreRecord } from '../ignores/store'
 import type { AnalyzerFinding, AnalyzerReport } from '../types'
-import { renderReportMarkdown, renderReportSarif, reportFileStem, reportForExport } from './reportFiles'
+import {
+  buildReportMarkdown,
+  renderReportMarkdown,
+  renderReportSarif,
+  reportFileStem,
+  reportForExport,
+} from './reportFiles'
 
 const REPORT: AnalyzerReport = {
   schemaVersion: 1,
@@ -460,3 +466,125 @@ describe('ignored findings in the exports (L4-2)', () => {
     expect(measured).toEqual(RECORDED_BASE)
   })
 })
+
+// L4-2b: the wrapper seam. `downloadReportMarkdown` cannot run in a test (it needs Blob, URL and a DOM
+// anchor), so `buildReportMarkdown` returns the { name, text } the download flow is handed and the tests
+// drive that. Both arms below depend on `ignoreOf` reading the marker the prepared report already
+// carries: the arm in l4b-arm-fallback.log deletes that fallback and both of these tests go red.
+describe('the markdown download seam (L4-2b)', () => {
+  const STEM = 'bugpilot-analysis-2026-02-03T04-05-06-000Z'
+
+  it('builds the downloaded markdown with an Ignored findings section when the map is threaded', () => {
+    const file = buildReportMarkdown(MIXED_REPORT, true, IGNORES)
+    const { live, ignored } = sectionsOf(file.text)
+
+    expect(file.name).toBe(`${STEM}.md`)
+    expect(file.text).toContain('- Ignored: 2')
+    expect(live).toContain('TODO comment left in the source.')
+    expect(live).not.toContain('Merge conflict marker left in the file.')
+    expect(live).not.toContain('Code after the return is never run.')
+    expect(ignored).toContain('Merge conflict marker left in the file.')
+    expect(ignored).toContain('Code after the return is never run.')
+    expect(ignored).toContain(IGNORED_FIRST.reason)
+    expect(file.text.split('\n#### ').length - 1).toBe(3)
+  })
+
+  it('keeps the Ignored findings section when the markdown is built from a prepared report with no map', () => {
+    const prepared = reportForExport(MIXED_REPORT, true, IGNORES)
+    const viaMarker = buildReportMarkdown(prepared, true)
+    const { live, ignored } = sectionsOf(viaMarker.text)
+
+    // The regression arm: this is the argument shape the wrapper actually uses after preparing.
+    expect(viaMarker.name).toBe(`${STEM}.md`)
+    expect(viaMarker.text).toContain('## Ignored findings')
+    expect(viaMarker.text).toContain('- Ignored: 2')
+    expect(ignored.split('\n#### ').length - 1).toBe(2)
+    expect(live.split('\n#### ').length - 1).toBe(1)
+
+    // Non-vacuity: without the map AND without the marker the heading must not appear, so the heading
+    // above is produced by the marker and not by the fixture.
+    expect(buildReportMarkdown(MIXED_REPORT, true).text).not.toContain('## Ignored findings')
+
+    // The two ways of reaching the renderer agree byte for byte, so threading the map a second time
+    // buys nothing and dropping it loses nothing.
+    expect(viaMarker.text).toBe(buildReportMarkdown(MIXED_REPORT, true, IGNORES).text)
+  })
+})
+
+// L4-2b: the keying waiver, as behaviour rather than prose. `fingerprintOf` hashes (ruleId, language,
+// span text) with no file and no line, so one stored event covers every finding that shares the
+// signature. This fixture places that signature in two different files and asserts both come back
+// marked: a dismissal is a signature waiver, not a per-line dismissal.
+describe('an ignore waives a signature, not a line (L4-2b)', () => {
+  const FP_SHARED = fingerprintOf({
+    ruleId: 'bugpilot/generic/todo-comment',
+    language: 'typescript',
+    spanText: 'TODO: same signature in two files',
+  })
+  const SHARED_IGNORE: IgnoreRecord = {
+    ruleId: 'bugpilot/generic/todo-comment',
+    language: 'typescript',
+    projectId: null,
+    reason: 'One waiver covers this signature wherever it appears.',
+    at: '2026-02-06T00:00:00.000Z',
+  }
+  const COLLIDE_REPORT: AnalyzerReport = {
+    ...REPORT,
+    findings: [
+      {
+        ...REPORT.findings[0],
+        id: 'f-44444444-4',
+        fingerprint: FP_SHARED,
+        ruleId: 'bugpilot/generic/todo-comment',
+        message: 'TODO comment in the app entry.',
+        file: 'src/app.ts',
+      },
+      {
+        ...REPORT.findings[0],
+        id: 'f-55555555-5',
+        fingerprint: FP_SHARED,
+        ruleId: 'bugpilot/generic/todo-comment',
+        message: 'TODO comment in the worker entry.',
+        file: 'src/worker.ts',
+      },
+      REPORT.findings[0],
+    ],
+  }
+
+  it('waives the signature: one ignore marks both same-fingerprint findings in two different files', () => {
+    const ignores = new Map<string, IgnoreRecord>([[FP_SHARED, SHARED_IGNORE]])
+    const prepared = reportForExport(COLLIDE_REPORT, false, ignores)
+    const markdown = buildReportMarkdown(COLLIDE_REPORT, false, ignores).text
+    const { live, ignored } = sectionsOf(markdown)
+
+    expect(prepared.findings[0].ignored).toBe(true)
+    expect(prepared.findings[1].ignored).toBe(true)
+    expect(prepared.findings[0].ignore).toEqual({
+      reason: SHARED_IGNORE.reason,
+      at: SHARED_IGNORE.at,
+      ruleId: SHARED_IGNORE.ruleId,
+    })
+    expect(prepared.findings[1].ignore).toEqual(prepared.findings[0].ignore)
+    expect(prepared.findings[0].ignore).toEqual(prepared.findings[1].ignore)
+    expect(prepared.findings[0].fingerprint).toBe(prepared.findings[1].fingerprint)
+    expect(prepared.findings[0].file).not.toBe(prepared.findings[1].file)
+    expect('ignored' in prepared.findings[2]).toBe(false)
+    expect(markdown).toContain('- Ignored: 2')
+    expect(ignored).toContain('TODO comment in the app entry.')
+    expect(ignored).toContain('TODO comment in the worker entry.')
+    expect(ignored).toContain(SHARED_IGNORE.reason)
+    expect(live).not.toContain('TODO comment in the app entry.')
+    expect(live).not.toContain('TODO comment in the worker entry.')
+    expect(ignored.split('\n#### ').length - 1).toBe(2)
+    expect(live.split('\n#### ').length - 1).toBe(1)
+  })
+})
+
+function sectionsOf(markdown: string): { live: string; ignored: string } {
+  const at = markdown.indexOf('## Ignored findings')
+  if (at < 0) return { live: markdown.slice(markdown.indexOf('## Findings'), markdown.indexOf('## Coverage')), ignored: '' }
+  return {
+    live: markdown.slice(markdown.indexOf('## Findings'), at),
+    ignored: markdown.slice(at, markdown.indexOf('## Coverage')),
+  }
+}

@@ -280,19 +280,35 @@ export type DownloadReportFile = (
   includeSnippets: boolean,
 ) => void
 
+/**
+ * The markdown file the download flow will receive, built without touching the DOM. This is the seam
+ * the tests drive: `downloadReportMarkdown` is otherwise unobservable outside a browser, and the
+ * un-observable wrapper is exactly where an argument can go missing.
+ */
+export function buildReportMarkdown(
+  report: AnalyzerReport,
+  includeSnippets: boolean,
+  ignores?: IgnoreMap,
+): { name: string; text: string } {
+  const prepared = reportForExport(report, includeSnippets, ignores)
+  return {
+    name: `${reportFileStem(report.generatedAt)}.md`,
+    // The map was already spent by `reportForExport`, which stamped `ignored`/`ignore` on the findings
+    // it marked; `ignoreOf` reads that marker when no map is passed, so the section survives the hand-off.
+    // reportFiles.test.ts builds the same report with and without the marker: deleting the fallback in
+    // `ignoreOf` fails both of those tests, so this sentence is a test assertion, not a claim.
+    text: renderReportMarkdown(prepared),
+  }
+}
+
 /** Builds one file in the tab and hands it to the browser's download flow. */
 export function downloadReportMarkdown(
   report: AnalyzerReport,
   includeSnippets: boolean,
   ignores?: IgnoreMap,
 ): void {
-  const prepared = reportForExport(report, includeSnippets, ignores)
-  downloadTextFile(
-    `${reportFileStem(prepared.generatedAt)}.md`,
-    // The prepared report already carries the marker, so the map is not needed a second time.
-    renderReportMarkdown(prepared),
-    'text/markdown;charset=utf-8',
-  )
+  const file = buildReportMarkdown(report, includeSnippets, ignores)
+  downloadTextFile(file.name, file.text, 'text/markdown;charset=utf-8')
 }
 
 export function downloadReportJson(
@@ -302,7 +318,7 @@ export function downloadReportJson(
 ): void {
   const prepared = reportForExport(report, includeSnippets, ignores)
   downloadTextFile(
-    `${reportFileStem(prepared.generatedAt)}.json`,
+    `${reportFileStem(report.generatedAt)}.json`,
     JSON.stringify(prepared, null, 2),
     'application/json;charset=utf-8',
   )
@@ -385,11 +401,16 @@ export function renderReportSarif(report: AnalyzerReport, ignores?: IgnoreMap): 
   )
 }
 
+/** The SARIF counterpart of {@link buildReportMarkdown}: the same build-without-a-DOM seam. */
+export function buildReportSarif(
+  report: AnalyzerReport,
+  ignores?: IgnoreMap,
+): { name: string; text: string } {
+  return { name: `${reportFileStem(report.generatedAt)}.sarif`, text: renderReportSarif(report, ignores) }
+}
+
 /** Same download flow as the Markdown and JSON exports, with the `.sarif` extension. */
 export function downloadReportSarif(report: AnalyzerReport, ignores?: IgnoreMap): void {
-  downloadTextFile(
-    `${reportFileStem(report.generatedAt)}.sarif`,
-    renderReportSarif(report, ignores),
-    'application/json;charset=utf-8',
-  )
+  const file = buildReportSarif(report, ignores)
+  downloadTextFile(file.name, file.text, 'application/json;charset=utf-8')
 }
