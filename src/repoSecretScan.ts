@@ -62,9 +62,15 @@ const AN14_FIXTURE_REASON =
 
 const AN14_STRUCTURED = 'src/features/analyzer/rules/fixtures/secret-structured.py'
 const AN14_VENDOR = 'src/features/analyzer/rules/fixtures/secret-vendor-tokens.py'
+const AN3_WORDS = 'src/features/analyzer/rules/fixtures/secret-token-words.py'
+
+const WAIVER_SOURCE = 'src/features/analyzer/suppression/waivers.ts'
+const WAIVER_SOURCE_REASON =
+  'Not a credential: the value is the pragma marker string the inline-waiver pass looks for in comments, defined by this repository and issued by no provider, so there is nothing to rotate. The AN-3 vocabulary widening (bare `token`) made it match a credential-shaped name.'
 
 /** Measured with `scanFile` per fixture: one entry per pair the corpus actually produces. */
 export const ALLOWLIST: readonly { key: string; reason: string }[] = [
+  { key: `${WAIVER_SOURCE}|bugpilot/secret/credential-assignment`, reason: WAIVER_SOURCE_REASON },
   { key: `${AN14_STRUCTURED}|bugpilot/secret/connection-string`, reason: AN14_FIXTURE_REASON },
   { key: `${AN14_STRUCTURED}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
   { key: `${AN14_STRUCTURED}|bugpilot/secret/jwt`, reason: AN14_FIXTURE_REASON },
@@ -74,6 +80,7 @@ export const ALLOWLIST: readonly { key: string; reason: string }[] = [
   { key: `${AN14_VENDOR}|bugpilot/secret/github-token`, reason: AN14_FIXTURE_REASON },
   { key: `${AN14_VENDOR}|bugpilot/secret/slack-token`, reason: AN14_FIXTURE_REASON },
   { key: `${AN14_VENDOR}|bugpilot/secret/stripe-live-key`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN3_WORDS}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
 ]
 
 export function trackedFiles(cwd: string = process.cwd()): string[] {

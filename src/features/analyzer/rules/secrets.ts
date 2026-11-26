@@ -56,7 +56,7 @@ const PRIVATE_KEY_HEADER = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED |PGP 
 const CONNECTION_STRING =
   /\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|mssql):\/\/([^\s:/@]+):([^\s@/]{3,})@([^\s"'<>)]+)/gi
 
-const CREDENTIAL_KEY = '(?:password|passwd|pwd|secret|api[ _-]?key|apikey|access[ _-]?token|auth[ _-]?token|client[ _-]?secret)'
+const CREDENTIAL_KEY = '(?:password|passwd|pwd|secret|api[ _-]?key|apikey|access[ _-]?token|auth[ _-]?token|client[ _-]?secret|token|bearer|private_key)'
 const CREDENTIAL_KEY_RE = new RegExp(`\\b${CREDENTIAL_KEY}\\b`, 'i')
 
 // A key may sit inside a longer identifier (LEDGER_API_KEY, db_password, clientSecret,
@@ -84,7 +84,7 @@ const ENV_ASSIGNMENT =
 const NON_CREDENTIAL_SEGMENTS = new Set([
   'field', 'label', 'header', 'name', 'santa', 'length', 'min', 'max', 'test',
   'demo', 'example', 'sample', 'dummy', 'placeholder', 'default', 'schema',
-  'pattern', 'format', 'prefix', 'suffix', 'expected', 'file', 'path',
+  'pattern', 'format', 'prefix', 'suffix', 'expected', 'file', 'path', 'count', 'limit',
 ])
 
 function identifierSegments(name: string): string[] {
@@ -346,7 +346,7 @@ const assignmentRule: AnalyzerRule = {
   severity: 'Critical',
   languages: ALL_TEXT_LANGUAGES,
   description:
-    'Finds password, secret, token and API-key assignments whose value is a literal string, including typed declarations (`KEY: String = "…"`) and Dockerfile `ENV`/`ARG` lines and PHP/Ruby `=>` associations with a quoted key. A name ending in a location word such as `_FILE` or `_PATH` is treated as a location, not a secret.',
+    'Finds an assignment whose name carries a credential word — password, passwd, pwd, secret, api key, access token, auth token, client secret, token, bearer or private_key — with a literal value: a quoted value in code, a JSON or YAML key, a typed declaration (`KEY: String = "…"`) or a PHP/Ruby `=>` pair with a quoted key. An unquoted `NAME=value` is read only in a config-like file (`.env`, `.ini`, YAML, TOML, or plain text such as a Dockerfile, where an `ENV`/`ARG`/`export` prefix is tolerated), never in a shell script, and there it is reported at medium confidence. A name that also carries a label, limit, count or location segment such as `_FIELD`, `_COUNT` or `_PATH` describes the credential instead of holding it, so it is not reported; a quoted literal of at least 16 characters at 3.5 bits of entropy per character or more is reported high, a shorter or flatter one medium.',
   check: (file) => {
     const hits: RuleHit[] = []
 
