@@ -592,6 +592,14 @@ describe('secret rule: compound keys separated by a hyphen or a space', () => {
     ).toHaveLength(0)
   })
 
+  it('does not count a consumed key quote twice when judging string context', () => {
+    // `insideStringContext` receives the quote the pattern already consumed as group 1, and `prefix`
+    // runs up to the name, so that quote is already in the count. Adding it a second time flips the
+    // parity and turns a key phrase inside a string literal into a finding.
+    expect(hits(id, 'src/a.js', `note("client-secret: "${fakeAssignment}" done"\n`)).toHaveLength(0)
+    expect(hits(id, 'src/a.py', `print('api-key: "${fakeAssignment}" ready')\n`)).toHaveLength(0)
+  })
+
   it('reports one hit per line, not one per separator', () => {
     expect(hits(id, 'config.json', `{ "access-token": "${fakeAssignment}" }\n`)).toHaveLength(1)
     expect(hits(id, 'config.yaml', `auth token: "${fakeAssignment}"\n`)).toHaveLength(1)
