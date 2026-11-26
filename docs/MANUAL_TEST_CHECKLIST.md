@@ -1975,6 +1975,24 @@ To make a project that trips the analysed-entry cap, generate more than 20,000 t
 - [ ] Navigate away from `/analyze` and back, and reload the page.
   - Expected: the result does not return; no report is stored.
 
+### Ignore store persistence (L4)
+
+- [ ] Analyze a folder containing a `TODO` comment so the run reports at least one `bugpilot/generic/todo-marker` finding, then in the Console run:
+  ```js
+  localStorage.getItem('bugpilot.ignores.v1')
+  ```
+  Expected: `null`. The analyze page offers no ignore control and passes no ignore map to the exporters, so a run writes nothing to the key.
+- [ ] Seed one ignore event by hand and note the exact string the Console echoes back:
+  ```js
+  localStorage.setItem('bugpilot.ignores.v1', JSON.stringify([{ action: 'ignore', id: 'manual-check-fingerprint', ruleId: 'bugpilot/generic/todo-marker', language: 'typescript', projectId: null, reason: 'Manual persistence check.', at: new Date().toISOString() }]))
+  localStorage.getItem('bugpilot.ignores.v1')
+  ```
+- [ ] Reload `/analyze`, run the same analysis again, and download `report.json`.
+  - Expected: `localStorage.getItem('bugpilot.ignores.v1')` returns the same string as before the reload, character for character, still carrying `action":"ignore"` and the reason. Reads never rewrite the key, so a reload cannot lose an event.
+  - Expected: `report.json` contains no `ignored` marker for any finding. An entry made this way is inert for reports: `src/pages/AnalyzePage.tsx` calls `downloadReportJson(report, includeSnippets)` with no ignore map, so nothing builds `effectiveIgnores(readIgnoreEvents(port))` at this commit. The signature-waiver marking a report must show is pinned automatically in `src/features/analyzer/export/reportFiles.test.ts`, and reload persistence in `src/features/analyzer/ignores/store.test.ts`. When an interface control and a map-threaded download call site land, this step must be rewritten to mark a real ignore in the app and assert the finding stays listed and marked after a reload - a report that silently drops it is the defect this row exists to catch.
+- [ ] Clear site data for this origin in DevTools and reload.
+  - Expected: `localStorage.getItem('bugpilot.ignores.v1')` is `null`, together with the saved reports and the theme key. The storage core enumerates the key in `APP_STORAGE_ENTRIES`, so no bulk clear can leave an ignore log behind.
+
 ### Keyboard, themes, and narrow screens
 
 - [ ] With the keyboard only, tab to **Analyze code** in the primary navigation and press `Enter`.
