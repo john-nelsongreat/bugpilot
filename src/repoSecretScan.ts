@@ -65,6 +65,8 @@ const AN14_VENDOR = 'src/features/analyzer/rules/fixtures/secret-vendor-tokens.p
 const AN3_WORDS = 'src/features/analyzer/rules/fixtures/secret-token-words.py'
 const AN3_WORDS_JS = 'src/features/analyzer/rules/fixtures/secret-token-words.js'
 const AN14_HYPHENATED = 'src/features/analyzer/rules/fixtures/secret-hyphenated-keys.py'
+const AN5_BARE_YAML = 'src/features/analyzer/rules/fixtures/secret-bare-yaml.yaml'
+const AN5_BARE_CONF = 'src/features/analyzer/rules/fixtures/secret-bare-text.conf'
 
 const WAIVER_SOURCE = 'src/features/analyzer/suppression/waivers.ts'
 const WAIVER_SOURCE_REASON =
@@ -85,6 +87,8 @@ export const ALLOWLIST: readonly { key: string; reason: string }[] = [
   { key: `${AN3_WORDS}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
   { key: `${AN3_WORDS_JS}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
   { key: `${AN14_HYPHENATED}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN5_BARE_YAML}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN5_BARE_CONF}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
 ]
 
 export function trackedFiles(cwd: string = process.cwd()): string[] {

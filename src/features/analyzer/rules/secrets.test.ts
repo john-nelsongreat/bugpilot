@@ -666,3 +666,93 @@ describe('secret rule: a spaced key is named by its credential phrase', () => {
     expect(hits(id, 'notes.md', `rotate the password strength: "${fakeAssignment}"\n`)).toHaveLength(0)
   })
 })
+
+describe('secret rule: bare colon assignment in a config-like file', () => {
+  const id = 'bugpilot/secret/credential-assignment'
+  // Built from fragments so this file carries no literal token, and composed through barePair so no
+  // credential word in this source is ever followed by an operator and a literal.
+  const fakeBare = ['qW7eR4', 'kP2mX9', 'Tv5L'].join('')
+  const barePair = (name: string, value: string) => `${name}: ${value}\n`
+
+  it('captures a bare unquoted credential value after a colon in YAML', () => {
+    const [hit] = hits(id, 'cfg.yaml', barePair('password', fakeBare))
+    expect(hit).toBeDefined()
+    expect(hit.confidence.level).toBe('medium')
+    expect(hit.evidence[0].quote).toContain('password')
+    expect(hit.evidence[0].quote).not.toContain(fakeBare)
+  })
+
+  it('captures the same bare form in every config-like text spelling', () => {
+    const rows = ['app.conf', 'notes.txt', 'cfg.toml'].map((path) => hits(id, path, barePair('api_key', fakeBare)))
+    expect(rows.map((row) => row.length)).toEqual([1, 1, 1])
+    expect(rows.map((row) => row[0].confidence.level)).toEqual(['medium', 'medium', 'medium'])
+  })
+
+  it('reads a bare credential nested under mapping keys at its real indentation', () => {
+    const text = `services:\n  web:\n    environment:\n      ${barePair('password', fakeBare)}`
+    const [hit] = hits(id, 'docker-compose.yml', text)
+    expect(hit).toBeDefined()
+    expect(hit.range.startLine).toBe(4)
+    expect(hit.confidence.level).toBe('medium')
+    expect(hit.evidence[0].quote).not.toContain(fakeBare)
+  })
+
+  it('splits confidence on the quote alone for one key and one value', () => {
+    const quoted = hits(id, 'cfg.yaml', barePair('password', `"${fakeBare}"`))
+    const bare = hits(id, 'cfg.yaml', barePair('password', fakeBare))
+    expect(quoted.map((hit) => hit.confidence.level)).toEqual(['high'])
+    expect(bare.map((hit) => hit.confidence.level)).toEqual(['medium'])
+  })
+
+  it('leaves a bare colon alone outside a config-like file', () => {
+    expect(hits(id, 'src/a.py', barePair('password', fakeBare))).toHaveLength(0)
+    expect(hits(id, 'src/a.js', barePair('password', fakeBare))).toHaveLength(0)
+    expect(hits(id, 'README.md', barePair('password', fakeBare))).toHaveLength(0)
+  })
+
+  it('holds the 12-character floor the other unquoted class already holds', () => {
+    expect(hits(id, 'cfg.yaml', barePair('password', fakeBare.slice(0, 11)))).toHaveLength(0)
+    const [hit] = hits(id, 'cfg.yaml', barePair('password', fakeBare.slice(0, 12)))
+    expect(hit).toBeDefined()
+    expect(hit.confidence.level).toBe('medium')
+  })
+
+  it('refuses a flat value the entropy floor exists to catch', () => {
+    expect(hits(id, 'cfg.yaml', barePair('password', 'ab'.repeat(8)))).toHaveLength(0)
+    expect(hits(id, 'cfg.yaml', barePair('token', 'x'.repeat(16)))).toHaveLength(0)
+  })
+
+  it('refuses an interpolated or replace-me value in a config file', () => {
+    expect(hits(id, 'cfg.yaml', barePair('password', '${VAULT_PASSWORD_REF}'))).toHaveLength(0)
+    expect(hits(id, 'cfg.yaml', barePair('password', '$DATABASE_PASSWORD_VALUE'))).toHaveLength(0)
+    expect(hits(id, 'cfg.yaml', barePair('password', '<replace-me-with-value>'))).toHaveLength(0)
+  })
+
+  it('keeps a label-like or word-less name out of the bare class', () => {
+    const names = ['name', 'path', 'title', 'description', 'label', 'token_count', 'auth_token_field', 'password_field_label', 'token_limit']
+    // `password_hint` is the disclosed exception: the unchanged key gate admits it (arm B08 reads
+    // medium). No NON_CREDENTIAL_SEGMENTS entry was added for AN-5.
+    const fired = names.filter((name) => hits(id, 'cfg.yaml', barePair(name, fakeBare)).length > 0)
+    expect(fired).toEqual([])
+  })
+
+  it('refuses a value that is not one token and a line that is commented out', () => {
+    expect(hits(id, 'cfg.yaml', barePair('password', `${fakeBare} is required for login`))).toHaveLength(0)
+    expect(hits(id, 'notes.txt', barePair('password', 'must be at least twelve characters'))).toHaveLength(0)
+    expect(hits(id, 'cfg.yaml', `# ${barePair('password', fakeBare).trim()}\n`)).toHaveLength(0)
+  })
+
+  it('reports a quoted value once, because the bare class cannot open a quote', () => {
+    expect(hits(id, 'cfg.yaml', barePair('password', `"${fakeBare}"`))).toHaveLength(1)
+    expect(hits(id, 'cfg.yaml', barePair('password', `'${fakeBare}'`))).toHaveLength(1)
+    expect(hits(id, 'cfg.yaml', barePair('password', `"${fakeBare} rotated quarterly"`))).toHaveLength(1)
+  })
+
+  it('names the bare colon form and its medium ceiling in the rule description', () => {
+    const rule = ruleById(id)
+    if (!rule) throw new Error(`missing rule ${id}`)
+    expect(rule.description).toContain('never in a shell script')
+    expect(rule.description).toMatch(/bare `key: value`/)
+    expect(rule.description).toMatch(/medium confidence, never high/)
+  })
+})

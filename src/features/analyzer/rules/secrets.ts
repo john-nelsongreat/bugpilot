@@ -99,6 +99,15 @@ const MAPPING_ASSIGNMENT =
   new RegExp(`(?:^|[^A-Za-z0-9_$])(["'])(${CREDENTIAL_NAME})(["'])[ \\t]*=>[ \\t]*(["'])([^"'\\n]{8,})\\4`, 'gi')
 const ENV_ASSIGNMENT =
   new RegExp(`^[ \\t]*(?:(?:export|ENV|ARG)[ \\t]+)?([A-Za-z_$][A-Za-z0-9_$.]*)[ \\t]*=[ \\t]*([A-Za-z0-9_./+=:@-]{12,})[ \\t]*$`, 'gim')
+// AN-5: a bare `key: value` line in a config file, with no quote character on it at all. Built beside
+// the vocabulary, not inside it: CREDENTIAL_KEY, CREDENTIAL_NAME and CREDENTIAL_WORD_RE keep their
+// bytes, so the name class the spaced phrase is derived from cannot drift. Every guard is a reason:
+// the value group excludes `"`, `'` and the backtick, which is what keeps a quoted line on
+// QUOTED_ASSIGNMENT alone; the group is one token and the line ends there, except for a trailing
+// `#` comment, so config prose (`password: must be at least twelve characters`) stays out of a
+// Critical rule. The hyphen run stays counted, not starred, for the same quadratic reason as above.
+const BARE_YAML_ASSIGNMENT =
+  new RegExp(`^[ \\t]*(${IDENT_SEGMENT}${HYPHEN_SEGMENTS})[ \\t]*:[ \\t]*([^ \\t"'\`\\n]+)(?:[ \\t]+#[^\\n]*)?[ \\t]*$`, 'gm')
 
 // Segments that turn a credential-shaped name into a label, a limit, a fixture name or a location.
 const NON_CREDENTIAL_SEGMENTS = new Set([
@@ -386,7 +395,8 @@ const assignmentRule: AnalyzerRule = {
   severity: 'Critical',
   languages: ALL_TEXT_LANGUAGES,
   description:
-    'Finds an assignment whose name carries a credential word — password, passwd, pwd, secret, api key, access token, auth token, client secret, token, bearer — in any spelling: solid, camelCase, snake_case or hyphenated. A spaced name is one credential phrase, never that phrase with a word in front of it, and is read when it opens the line, sits in the key quotes, or ends on a credential word. The value is quoted in code, a JSON or YAML key, a typed declaration or a PHP/Ruby `=>` pair. An unquoted `NAME=value` is read only in a config-like file — plain text, YAML, TOML or unknown language, `.env` or `.env.<suffix>`, or a name ending `.ini`, `.conf` or `.cfg` — where an `ENV`/`ARG`/`export` prefix is tolerated and a hit is reported at medium confidence; never in a shell script. A label, limit, count or location segment such as `_FIELD`, `_COUNT` or `_PATH` makes a name describe the credential rather than hold it; 16+ characters at 3.5 bits or more reads high, less or flatter medium.',
+    'Finds an assignment whose name carries a credential word — password, passwd, pwd, secret, api key, access token, auth token, client secret, token, bearer — in any spelling: solid, camelCase, snake_case or hyphenated. A spaced name is one credential phrase, never that phrase with a word in front of it, and is read when it opens the line, sits in the key quotes, or ends on a credential word. The value is quoted in code, a JSON or YAML key, a typed declaration or a PHP/Ruby `=>` pair. An unquoted `NAME=value` is read only in a config-like file — plain text, YAML, TOML or unknown language, `.env` or `.env.<suffix>`, or a name ending `.ini`, `.conf` or `.cfg` — where an `ENV`/`ARG`/`export` prefix is tolerated and a hit is reported at medium confidence; never in a shell script.' +
+    ' A bare `key: value` line with no quote character on it is read in a config-like file too, on the same key discipline and the same 12-character and 3.2-bit floors, at medium confidence, never high. A label, limit, count or location segment such as `_FIELD`, `_COUNT` or `_PATH` makes a name describe the credential rather than hold it; 16+ characters at 3.5 bits or more reads high, less or flatter medium.',
   check: (file) => {
     const hits: RuleHit[] = []
 
@@ -546,6 +556,46 @@ const assignmentRule: AnalyzerRule = {
           fix: manualFix(
             'Keep the value out of version control, load it from the deployment environment, and rotate it.',
             'The environment or config line that holds the value.',
+            'manual-only',
+            'The file may be a local-only override; only the owner knows whether it is deployed.',
+          ),
+          verificationSteps: SECRET_VERIFICATION,
+          limitations: SECRET_LIMITATIONS,
+        })
+      }
+    }
+
+    // AN-5: the same key discipline and the same floors as the `NAME=value` loop above, on the colon
+    // form an environment file never uses. insideStringContext is not consulted: the class is
+    // line-anchored and its value group carries no quote character, so no quote parity is left to judge.
+    if (isConfigLike(file)) {
+      BARE_YAML_ASSIGNMENT.lastIndex = 0
+      for (const match of file.text.matchAll(BARE_YAML_ASSIGNMENT)) {
+        if (hits.length >= MAX_RULE_HITS) break
+        const name = match[1]
+        const value = match[2]
+        if (!isCredentialIdentifier(name)) continue
+        if (value.length < 12 || isPlaceholderValue(value)) continue
+        const entropy = shannonEntropy(value)
+        if (entropy < 3.2) continue
+        const full = match[0]
+        const index = (match.index ?? 0) + full.indexOf(name)
+        const valueAt = full.lastIndexOf(value)
+        const redacted = `${full.slice(0, valueAt)}${redactSecret(value)}${full.slice(valueAt + value.length)}`
+        const lineIndex = lineIndexOf(file, index)
+        hits.push({
+          range: rangeFromOffsets(file.lineStarts, index, index + full.length - full.indexOf(name)),
+          message: 'A bare config line assigns a literal secret after the colon.',
+          explanation:
+            'YAML, TOML and plain config files put the value straight after `key:` with no quotes at all, so the credential ships in plain text and a pattern that needs quotes never sees the line.',
+          confidence: {
+            level: 'medium',
+            reason: `The bare unquoted literal is ${value.length} characters with ${entropy.toFixed(1)} bits of entropy per character.`,
+          },
+          evidence: [lineEvidence(file, lineIndex, quoteLine(redacted))],
+          fix: manualFix(
+            'Keep the value out of version control, point the key at a secret store, and rotate it.',
+            'The bare config line that holds the value.',
             'manual-only',
             'The file may be a local-only override; only the owner knows whether it is deployed.',
           ),
