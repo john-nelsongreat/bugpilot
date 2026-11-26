@@ -64,6 +64,7 @@ const AN14_STRUCTURED = 'src/features/analyzer/rules/fixtures/secret-structured.
 const AN14_VENDOR = 'src/features/analyzer/rules/fixtures/secret-vendor-tokens.py'
 const AN3_WORDS = 'src/features/analyzer/rules/fixtures/secret-token-words.py'
 const AN3_WORDS_JS = 'src/features/analyzer/rules/fixtures/secret-token-words.js'
+const AN14_HYPHENATED = 'src/features/analyzer/rules/fixtures/secret-hyphenated-keys.py'
 
 const WAIVER_SOURCE = 'src/features/analyzer/suppression/waivers.ts'
 const WAIVER_SOURCE_REASON =
@@ -83,6 +84,7 @@ export const ALLOWLIST: readonly { key: string; reason: string }[] = [
   { key: `${AN14_VENDOR}|bugpilot/secret/stripe-live-key`, reason: AN14_FIXTURE_REASON },
   { key: `${AN3_WORDS}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
   { key: `${AN3_WORDS_JS}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN14_HYPHENATED}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
 ]
 
 export function trackedFiles(cwd: string = process.cwd()): string[] {

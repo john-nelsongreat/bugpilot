@@ -493,3 +493,168 @@ describe('secret rules on template dialects', () => {
     expect(hits('bugpilot/secret/aws-access-key', 'public/index.html', `<p>${awsId}</p>\n`)).toHaveLength(1)
   })
 })
+
+describe('secret rule: compound keys separated by a hyphen or a space', () => {
+  const id = 'bugpilot/secret/credential-assignment'
+
+  it('binds a hyphenated YAML key and quotes the name as written', () => {
+    const [hit] = hits(id, 'config.yaml', `access-token: "${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('access-token')
+  })
+
+  it('binds a spaced YAML key and quotes the name as written', () => {
+    const [hit] = hits(id, 'config.yaml', `access token: "${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('access token')
+  })
+
+  it('quotes a hyphenated Python assignment from its first character', () => {
+    const [hit] = hits(id, 'src/client.py', `db-client-secret = "${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('db-client-secret')
+  })
+
+  it('names a spaced key by its credential phrase, not by the words in front of it', () => {
+    const [hit] = hits(id, 'src/client.py', `db client secret = "${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('client secret')
+    expect(hit.evidence[0].quote).not.toContain('db')
+  })
+
+  it('reads a fully quoted JSON key whose name carries a hyphen', () => {
+    const found = hits(id, 'config.json', `{ "client-secret": "${fakeAssignment}" }\n`)
+    expect(found).toHaveLength(1)
+    expect(found[0].evidence[0].quote).toContain('client-secret')
+  })
+
+  it('reads a single-quoted key in YAML', () => {
+    const found = hits(id, 'config.yaml', `'client-secret': "${fakeAssignment}"\n`)
+    expect(found).toHaveLength(1)
+    expect(found[0].evidence[0].quote).toContain('client-secret')
+  })
+
+  it('binds a hyphenated key in a PHP association', () => {
+    const found = hits(id, 'config.php', `<?php\n$c = ['client-secret' => '${fakeAssignment}'];\n`)
+    expect(found).toHaveLength(1)
+    expect(found[0].evidence[0].quote).toContain('client-secret')
+  })
+
+  it('binds a hyphenated name in a typed declaration', () => {
+    const found = hits(id, 'Ledger.kt', `val api-key: String = "${fakeAssignment}"\n`)
+    expect(found).toHaveLength(1)
+    expect(found[0].evidence[0].quote).toContain('api-key')
+  })
+
+  it('keeps a hyphenated shell assignment reporting the whole name', () => {
+    const [hit] = hits(id, 'deploy.sh', `x-password="${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('x-password')
+  })
+
+  it('does not report a hyphenated unquoted key in a .env file', () => {
+    // The ENV_ASSIGNMENT class is outside this change; the row pins that it stays unmoved.
+    expect(hits(id, '.env', `ACCESS-TOKEN=${fakeAssignment}${fakeAssignment}\n`)).toHaveLength(0)
+  })
+
+  it('reports a hyphenated compound whose tail segment is not a guarded label', () => {
+    // `strength` is not in NON_CREDENTIAL_SEGMENTS on the base and AN-4 may not add to that set, so the
+    // whole name reaches the operator and reports — the outcome `password_strength` already had.
+    const rows: [string, string][] = [
+      ['src/a.py', `password-strength = "${fakeAssignment}"\n`],
+      ['config.yaml', `password-strength: "${fakeAssignment}"\n`],
+      ['config.json', `{ "password-strength": "${fakeAssignment}" }\n`],
+      ['src/a.js', `const password-strength = "${fakeAssignment}"\n`],
+    ]
+    for (const [path, body] of rows) {
+      const [hit] = hits(id, path, body)
+      expect(hit, `${path} ${body}`).toBeDefined()
+      expect(hit.evidence[0].quote).toContain('password-strength')
+    }
+  })
+
+  it('keeps label-guarded compounds quiet in every syntax', () => {
+    const rows: [string, string][] = [
+      ['config.yaml', `api-key-path: "${fakeAssignment}"\n`],
+      ['config.yaml', `password min length: "${fakeAssignment}"\n`],
+      ['config.yaml', `token-count: "${fakeAssignment}"\n`],
+      ['config.yaml', `PASSWORD-MIN-LENGTH: "${fakeAssignment}"\n`],
+    ]
+    for (const [path, body] of rows) expect(hits(id, path, body), `${path} ${body}`).toHaveLength(0)
+  })
+
+  it('still treats a compound key inside prose as prose', () => {
+    expect(
+      hits(id, 'src/a.py', `msg = 'the client-secret was rotated: "${fakeAssignment}"'\n`),
+    ).toHaveLength(0)
+    expect(
+      hits(id, 'src/a.js', `const msg = 'rotate the access token: "${fakeAssignment}" and restart';\n`),
+    ).toHaveLength(0)
+  })
+
+  it('reports one hit per line, not one per separator', () => {
+    expect(hits(id, 'config.json', `{ "access-token": "${fakeAssignment}" }\n`)).toHaveLength(1)
+    expect(hits(id, 'config.yaml', `auth token: "${fakeAssignment}"\n`)).toHaveLength(1)
+  })
+
+  it('leaves the names that already worked exactly as they were', () => {
+    const cases: [string, string, string][] = [
+      ['src/a.py', `accesstoken = "${fakeAssignment}"\n`, 'accesstoken'],
+      ['src/a.py', `client_secret = "${fakeAssignment}"\n`, 'client_secret'],
+      ['config.json', `{ "api_key": "${fakeAssignment}" }\n`, '"api_key"'],
+    ]
+    for (const [path, body, needle] of cases) {
+      const found = hits(id, path, body)
+      expect(found, `${path} ${body}`).toHaveLength(1)
+      expect(found[0].evidence[0].quote).toContain(needle)
+    }
+  })
+
+  it('captures a key at the eight-segment bound whole', () => {
+    const key = 'db-client-secret-token-1-2-3-4'
+    const [hit] = hits(id, 'config.yaml', `${key}: "${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain(key)
+  })
+
+  it('reports a key past the bound from its credential tail, not at all differently', () => {
+    const [hit] = hits(id, 'config.yaml', `db-client-secret-token-1-2-3-4-5-6: "${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('client-secret-token-1-2-3-4-5-6')
+    expect(hit.evidence[0].quote).not.toContain('db-client')
+  })
+})
+
+describe('secret rule: a spaced key is named by its credential phrase', () => {
+  const id = 'bugpilot/secret/credential-assignment'
+
+  it('names the phrase on a prose line, never the article in front of it', () => {
+    const [hit] = hits(id, 'notes.md', `The access token: "${fakeAssignment}" is shown above.\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('access token')
+    expect(hit.evidence[0].quote).not.toContain('The access')
+  })
+
+  it('refuses a spaced key whose last word is not itself a credential word', () => {
+    expect(hits(id, 'notes.md', `Please rotate the api key: "${fakeAssignment}" now.\n`)).toHaveLength(0)
+    expect(hits(id, 'notes.md', `see the api key: "${fakeAssignment}"\n`)).toHaveLength(0)
+  })
+
+  it('reads the same spaced key when it opens the line', () => {
+    const [hit] = hits(id, 'config.yaml', `api key: "${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('api key')
+  })
+
+  it('never reports a keyword in front of a hyphenated key', () => {
+    const [hit] = hits(id, 'src/a.ts', `const api-key = "${fakeAssignment}"\n`)
+    expect(hit).toBeDefined()
+    expect(hit.evidence[0].quote).toContain('api-key')
+    expect(hit.evidence[0].quote).not.toContain('const')
+  })
+
+  it('keeps a label-like compound quiet whatever the join rule allows', () => {
+    expect(hits(id, 'config.yaml', `password min length: "${fakeAssignment}"\n`)).toHaveLength(0)
+    expect(hits(id, 'notes.md', `rotate the password strength: "${fakeAssignment}"\n`)).toHaveLength(0)
+  })
+})

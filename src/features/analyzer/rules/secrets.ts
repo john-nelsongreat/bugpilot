@@ -63,20 +63,40 @@ const CREDENTIAL_KEY_RE = new RegExp(`\\b${CREDENTIAL_KEY}\\b`, 'i')
 // SECRET_KEY_BASE), so boundaries cannot be word boundaries. The identifier is captured
 // whole and checked below: it must contain a credential key word and must not be a
 // label-like name (password_field_label, PASSWORD_MIN_LENGTH, secret_santa, header names).
+// The separator continuation is non-capturing so the group indices the loops read stay put.
+// CREDENTIAL_KEY already allows `api[ _-]?key`, so without the hyphen continuation the capture stops
+// mid-name and the evidence quote reports a fragment (`-secret: "…"`) that is not in the file. The
+// hyphen run is counted, not starred: an unbounded run makes every `-` a start position and the scan
+// grows quadratically (measured 3.8 ms at 1,600 characters, 11.7 ms at 3,200). Eight segments is past
+// any real vendor key. A space is not an identifier character, so a spaced name is never joined word
+// by word: the space branch is exactly one multi-word CREDENTIAL_KEY alternative with its optional
+// separator made a required space. That is what keeps a sentence out of the name — `Please rotate the
+// api key` can only offer `api key`, never `the api key` — and spacedNameAdmitted decides even that.
+const IDENT_SEGMENT = '[A-Za-z_$][A-Za-z0-9_$]*'
+const HYPHEN_SEGMENTS = '(?:-[A-Za-z0-9_$]+){0,8}'
+// Derived from the vocabulary instead of written out again: a spaced alternative added to
+// CREDENTIAL_KEY is admitted by the name class on the same commit, so the two cannot drift.
+const SPACED_CREDENTIAL_PHRASE = CREDENTIAL_KEY
+  .split('|')
+  .filter((alternative) => alternative.includes('[ _-]?'))
+  .map((alternative) => alternative.replace(/\[ _-\]\?/g, '[ \\t]'))
+  .join('|')
+const CREDENTIAL_NAME = `(?:${IDENT_SEGMENT}${HYPHEN_SEGMENTS}|${SPACED_CREDENTIAL_PHRASE})`
+const CREDENTIAL_WORD_RE = new RegExp(`^${CREDENTIAL_KEY}$`, 'i')
 const QUOTED_ASSIGNMENT =
-  new RegExp(`(?:^|[^A-Za-z0-9_$])(["']?)([A-Za-z_$][A-Za-z0-9_$]*)(["']?)[ \\t]*[:=][= \\t]*(["'])([^"'\\n]{8,})\\4`, 'gi')
+  new RegExp(`(?:^|[^A-Za-z0-9_$])(["']?)(${CREDENTIAL_NAME})(["']?)[ \\t]*[:=][= \\t]*(["'])([^"'\\n]{8,})\\4`, 'gi')
 // `NAME: Type = "value"` — typed declarations put a type between the credential name and the
 // operator, so the identifier cannot sit next to it. Same guards apply. The `&*'` in the type's
 // first character class is not decoration: without it Rust's `&str` opens the type with `&` and
 // the whole match silently fails, while Kotlin, Swift, Scala and Python annotations still pass.
 const TYPED_ASSIGNMENT =
-  new RegExp(`(?:^|[^A-Za-z0-9_$])([A-Za-z_$][A-Za-z0-9_$]*)[ \\t]*:[ \\t]*[A-Za-z0-9_&*'][A-Za-z0-9_&*'.<>,?\\[\\] ]{0,40}?[ \\t]*=[ \\t]*(["'])([^"'\\n]{8,})\\2`, 'gi')
+  new RegExp(`(?:^|[^A-Za-z0-9_$])(${CREDENTIAL_NAME})[ \\t]*:[ \\t]*[A-Za-z0-9_&*'][A-Za-z0-9_&*'.<>,?\\[\\] ]{0,40}?[ \\t]*=[ \\t]*(["'])([^"'\\n]{8,})\\2`, 'gi')
 // `'key' => 'value'` — PHP and Ruby association syntax. The key quotes are required, not
 // optional: that is what keeps JS/TS arrow bodies (`apiKey => "…"`) out of a Critical rule. The two
 // quote groups are passed to insideStringContext exactly as QUOTED_ASSIGNMENT does, so a quoted key is
 // treated as data, not as prose.
 const MAPPING_ASSIGNMENT =
-  new RegExp(`(?:^|[^A-Za-z0-9_$])(["'])([A-Za-z_$][A-Za-z0-9_$]*)(["'])[ \\t]*=>[ \\t]*(["'])([^"'\\n]{8,})\\4`, 'gi')
+  new RegExp(`(?:^|[^A-Za-z0-9_$])(["'])(${CREDENTIAL_NAME})(["'])[ \\t]*=>[ \\t]*(["'])([^"'\\n]{8,})\\4`, 'gi')
 const ENV_ASSIGNMENT =
   new RegExp(`^[ \\t]*(?:(?:export|ENV|ARG)[ \\t]+)?([A-Za-z_$][A-Za-z0-9_$.]*)[ \\t]*=[ \\t]*([A-Za-z0-9_./+=:@-]{12,})[ \\t]*$`, 'gim')
 
@@ -104,13 +124,33 @@ function isCredentialIdentifier(name: string): boolean {
   return !segments.some((segment) => NON_CREDENTIAL_SEGMENTS.has(segment))
 }
 
+// The space branch of CREDENTIAL_NAME is one CREDENTIAL_KEY alternative with its optional separator
+// made required, so the capture cannot absorb a lead-in: `Please rotate the api key` can only offer
+// `api key`, never `the api key`. This predicate decides where even that bare phrase is a name rather
+// than a sentence — it opens the line, it sits inside the key quotes, or its own last word is a
+// credential word, which is a line the base rule already reported and only the label widens. Without
+// it a spaced phrase is read wherever prose happens to put one: `see the api key: "…"` reports, and so
+// does a sentence that only mentions the phrase. Hyphenated, underscored and plain names are untouched
+// here — they stay on isCredentialIdentifier and the label segments.
+function spacedNameAdmitted(name: string, text: string, nameAt: number, quoteBefore: string): boolean {
+  if (!/[ \t]/.test(name)) return true
+  if (quoteBefore) return true
+  const lineStart = text.lastIndexOf('\n', nameAt - 1) + 1
+  if (/^[ \t]*$/.test(text.slice(lineStart, nameAt))) return true
+  const tail = name.slice(Math.max(name.lastIndexOf(' '), name.lastIndexOf('\t')) + 1)
+  return CREDENTIAL_WORD_RE.test(tail)
+}
+
 // A match that sits inside a string literal or template literal is prose, not an
 // assignment. JSON-style keys ("api_key": "value") are the one quoted shape allowed.
 function insideStringContext(text: string, identifierAt: number, quoteBefore: string, quoteAfter: string): boolean {
   if (quoteBefore && quoteAfter) return false
   const lineStart = text.lastIndexOf('\n', identifierAt - 1) + 1
   const prefix = text.slice(lineStart, identifierAt)
-  const quoteCount = (prefix.match(/["']/g) ?? []).length + (quoteBefore ? 1 : 0)
+  // `prefix` ends where the identifier starts, so a key quote the pattern consumed as group 1 is
+  // already inside it. Counting `quoteBefore` a second time flipped the parity and read prose as a
+  // quoted key — which the whole-quoted-key case is already handled by the early return above.
+  const quoteCount = (prefix.match(/["']/g) ?? []).length
   const backtickCount = (prefix.match(/`/g) ?? []).length
   return quoteCount % 2 === 1 || backtickCount % 2 === 1
 }
@@ -346,7 +386,7 @@ const assignmentRule: AnalyzerRule = {
   severity: 'Critical',
   languages: ALL_TEXT_LANGUAGES,
   description:
-    'Finds an assignment whose name carries a credential word — password, passwd, pwd, secret, api key, access token, auth token, client secret, token, bearer or private_key — with a literal value: a quoted value in code, a JSON or YAML key, a typed declaration (`KEY: String = "…"`) or a PHP/Ruby `=>` pair with a quoted key. An unquoted `NAME=value` is read only in a config-like file (`.env`, `.ini`, YAML, TOML, or plain text such as a Dockerfile, where an `ENV`/`ARG`/`export` prefix is tolerated), never in a shell script, and there it is reported at medium confidence. A name that also carries a label, limit, count or location segment such as `_FIELD`, `_COUNT` or `_PATH` describes the credential instead of holding it, so it is not reported; a quoted literal of at least 16 characters at 3.5 bits of entropy per character or more is reported high, a shorter or flatter one medium.',
+    'Finds an assignment whose name carries a credential word — password, passwd, pwd, secret, api key, access token, auth token, client secret, token, bearer — in any spelling: solid, camelCase, snake_case or hyphenated. A spaced name is one credential phrase, never that phrase with a word in front of it, and is read when it opens the line, sits in the key quotes, or ends on a credential word. The value is quoted in code, a JSON or YAML key, a typed declaration or a PHP/Ruby `=>` pair. An unquoted `NAME=value` is read only in a config-like file — plain text, YAML, TOML or unknown language, `.env` or `.env.<suffix>`, or a name ending `.ini`, `.conf` or `.cfg` — where an `ENV`/`ARG`/`export` prefix is tolerated and a hit is reported at medium confidence; never in a shell script. A label, limit, count or location segment such as `_FIELD`, `_COUNT` or `_PATH` makes a name describe the credential rather than hold it; 16+ characters at 3.5 bits or more reads high, less or flatter medium.',
   check: (file) => {
     const hits: RuleHit[] = []
 
@@ -359,6 +399,7 @@ const assignmentRule: AnalyzerRule = {
       if (!isCredentialIdentifier(name)) continue
       const full = match[0]
       const identifierAt = (match.index ?? 0) + full.indexOf(name)
+      if (!spacedNameAdmitted(name, file.text, identifierAt, match[1])) continue
       if (insideStringContext(file.text, identifierAt, match[1], match[3])) continue
       const entropy = shannonEntropy(value)
       if (entropy < 3) continue
@@ -402,6 +443,7 @@ const assignmentRule: AnalyzerRule = {
       if (!isCredentialIdentifier(name)) continue
       const full = match[0]
       const identifierAt = (match.index ?? 0) + full.indexOf(name)
+      if (!spacedNameAdmitted(name, file.text, identifierAt, '')) continue
       if (insideStringContext(file.text, identifierAt, '', '')) continue
       const entropy = shannonEntropy(value)
       if (entropy < 3) continue
@@ -447,6 +489,7 @@ const assignmentRule: AnalyzerRule = {
       if (!isCredentialIdentifier(name)) continue
       const full = match[0]
       const identifierAt = (match.index ?? 0) + full.indexOf(name)
+      if (!spacedNameAdmitted(name, file.text, identifierAt, match[1])) continue
       if (insideStringContext(file.text, identifierAt, match[1], match[3])) continue
       const entropy = shannonEntropy(value)
       if (entropy < 3) continue
