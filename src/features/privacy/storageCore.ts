@@ -21,6 +21,7 @@ export const APP_STORAGE_ENTRIES: readonly StorageEntry[] = [
   { key: 'bugpilot.bugs.v1', medium: 'local', kind: 'report-data', prefix: false },
   { key: 'bugpilot.bugs.recovery.v1', medium: 'local', kind: 'report-data', prefix: false },
   { key: 'bugpilot.bugs.preimport.v1', medium: 'local', kind: 'report-data', prefix: false },
+  { key: 'bugpilot.ignores.v1', medium: 'local', kind: 'report-data', prefix: false },
   { key: 'bugpilot.theme.v1', medium: 'local', kind: 'preference', prefix: false },
   { key: 'bugpilot.footerJoke.', medium: 'session', kind: 'app-noise', prefix: true },
   { key: SESSION_ONLY_STORAGE_KEY, medium: 'session', kind: 'mode', prefix: false },

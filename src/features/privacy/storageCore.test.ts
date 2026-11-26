@@ -11,6 +11,7 @@ import {
 import { PREIMPORT_STORAGE_KEY } from '../bugs/exportImport'
 import { FOOTER_JOKE_STORAGE_PREFIX } from '../footer/footerJoke'
 import { THEME_STORAGE_KEY, saveTheme } from '../theme/theme'
+import { IGNORES_STORAGE_KEY } from '../analyzer/ignores/store'
 import {
   APP_STORAGE_ENTRIES,
   SESSION_ONLY_STORAGE_KEY,
@@ -88,17 +89,19 @@ afterEach(() => {
 })
 
 describe('the storage registry', () => {
-  it('lists the six entries in the documented order, medium, kind and prefix', () => {
+  it('lists the seven entries in the documented order, medium, kind and prefix', () => {
     expect(APP_STORAGE_ENTRIES.map((entry) => entry.key)).toEqual([
       BUGS_STORAGE_KEY,
       BUG_RECOVERY_STORAGE_KEY,
       PREIMPORT_STORAGE_KEY,
+      IGNORES_STORAGE_KEY,
       THEME_STORAGE_KEY,
       FOOTER_JOKE_STORAGE_PREFIX,
       SESSION_ONLY_STORAGE_KEY,
     ])
     expect(APP_STORAGE_ENTRIES.map((entry) => `${entry.medium}:${entry.kind}:${entry.prefix}`))
       .toEqual([
+        'local:report-data:false',
         'local:report-data:false',
         'local:report-data:false',
         'local:report-data:false',
