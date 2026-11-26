@@ -7,6 +7,7 @@ import type { SourceLanguage } from '../archive/classify'
 import { NOT_CHECKED_BY_LANGUAGE } from '../languages'
 import { makeRuleFile } from '../rules/context'
 import type { GrammarId } from './assets'
+import type { EngineHit } from './protocol'
 import { collectErrorRegions, scanSyntax, UNTRUSTED_SYNTAX_GRAMMARS, type SyntaxNode } from './syntax'
 
 /**
@@ -185,6 +186,7 @@ function errorRegionsOf(sample: Sample, code: string) {
   try {
     return collectErrorRegions(tree.rootNode as unknown as SyntaxNode).map((region) => ({
       missing: region.missing,
+      type: region.node.type,
       width: region.node.endIndex - region.node.startIndex,
       text: region.node.text,
     }))
@@ -737,6 +739,206 @@ describe('syntax findings against the shipped grammars', () => {
         expect(hidden.hits[0]?.ruleId, name).toBe(plain.hits[0]?.ruleId)
         expect(hidden.hits[0]?.range.startLine, name).toBe(plain.hits[0]?.range.startLine)
       }
+    })
+  })
+
+  /**
+   * AN-11 — the arm M-08R §6 R2 said did not exist: "a fixture proving a real omitted `;` after a
+   * plain function call still reports". It runs against the shipped C wasm and the shipped rule, and
+   * it also carries the two post-filters AN-12 *would* add, defined here and nowhere else, so the
+   * cost of that tolerance is measured before anyone proposes it. Nothing in product code changes;
+   * every number below was read off the parse tree (`an11-probe2.log`, `an11-probe3.log`).
+   */
+  describe('a real omitted ";" after a plain C call still reports', () => {
+    const cSample = (): Sample => {
+      const sample = SAMPLES.find((one) => one.grammar === 'c')
+      if (!sample) throw new Error('c sample missing')
+      return sample
+    }
+
+    /**
+     * Two blocks, one per callee shape: a snake_case call and an ALLCAPS call, each the last
+     * statement of its function with its `;` removed. The arrangement is measured, not stylistic:
+     * inside a single block the second call absorbs the first (`a(cfg) B(cfg);` parses as a K&R
+     * declaration, see the swallowed arm below), so the brief's one-function shape yields one ERROR
+     * region or none, never two `MISSING ";"` nodes. Here the grammar recovers at each `}` and
+     * inserts exactly one missing `;` per call, on the call's own line.
+     */
+    const BROKEN = [
+      'void open_link(int cfg) {',
+      '    connect_database(cfg)',
+      '}',
+      '',
+      'void build_table(int cfg) {',
+      '    INITIALIZE_TABLE(cfg)',
+      '}',
+      '',
+    ].join('\n')
+
+    /** The same file with both semicolons present — the non-vacuity twin of `BROKEN`. */
+    const VALID = [
+      'void open_link(int cfg) {',
+      '    connect_database(cfg);',
+      '}',
+      '',
+      'void build_table(int cfg) {',
+      '    INITIALIZE_TABLE(cfg);',
+      '}',
+      '',
+    ].join('\n')
+
+    /**
+     * The tolerance AN-12 would add (NOT granted), from M-08R §6 R2 / filter C5: set aside a
+     * `MISSING ";"` whose reported line is a statement-position call that does not end in `;`.
+     * Kept as a pure post-filter over `scanSyntax` output so the arm is testable without touching
+     * the rule; a future AN-12 dispatch must reconcile against what these two functions remove.
+     */
+    const isStatementCallWithoutSemicolon = (source: string): boolean => {
+      const statement = source.trim()
+      return statement.endsWith(')') && /^[A-Za-z_]\w*\(\s*\w*\s*\)$/.test(statement)
+    }
+    const R2_BROAD = (hit: EngineHit, lines: readonly string[]): boolean =>
+      hit.ruleId === 'tree-sitter/missing-node' &&
+      hit.message.startsWith('Missing ";"') &&
+      isStatementCallWithoutSemicolon(lines[hit.range.startLine - 1] ?? '')
+
+    /** The narrowed C5: same shape test, but only when the callee is shaped like a macro name. */
+    const MACRO_NAME_SHAPE = /^[A-Z][A-Z0-9_]{2,}$/
+    const R2_NARROW = (hit: EngineHit, lines: readonly string[]): boolean => {
+      if (!R2_BROAD(hit, lines)) return false
+      const callee = /^([A-Za-z_]\w*)\(/.exec((lines[hit.range.startLine - 1] ?? '').trim())?.[1]
+      return callee !== undefined && MACRO_NAME_SHAPE.test(callee)
+    }
+
+    it('reports a MISSING ";" at both call lines, with the token the grammar wanted', () => {
+      const result = scan(cSample(), BROKEN)
+      const missing = result.hits.filter((hit) => hit.ruleId === 'tree-sitter/missing-node')
+      expect(missing.map((hit) => hit.range.startLine)).toEqual([2, 6])
+      expect(missing).toHaveLength(2)
+      expect(result.errorRegions).toBe(2)
+
+      // The tree says it plainly: two missing nodes, each the `;` token, each zero-width.
+      const regions = errorRegionsOf(cSample(), BROKEN)
+      expect(regions.map((region) => `${region.missing}:${region.type}`)).toEqual(['true:;', 'true:;'])
+
+      // Exact sentences, so a reworded message reddens here rather than in a README.
+      expect(missing.map((hit) => hit.message)).toEqual([
+        'Missing ";" at line 2, column 26. The block that is missing its closer opened at line 1.',
+        'Missing ";" at line 6, column 26. The block that is missing its closer opened at line 5.',
+      ])
+      expect(missing.map((hit) => hit.evidence[0]?.quote)).toEqual([
+        '    connect_database(cfg)',
+        '    INITIALIZE_TABLE(cfg)',
+      ])
+      for (const hit of missing) {
+        expect(hit.engine).toBe('tree-sitter')
+        expect(hit.tier).toBe('syntax')
+        expect(hit.severity).toBe('High')
+        expect(hit.fix?.riskClass).toBe('manual-only')
+      }
+    })
+
+    /**
+     * BRIEF DEVIATION, measured and published rather than tuned away (brief §3 A1 expects confidence
+     * `high` from the `region.missing && !manyErrors` branch). That branch is unreachable for the C
+     * grammar on shipped code: `syntax.ts:541` routes every C `MISSING` node through
+     * `unreliableMissing`, which fixes the level at `medium` and attaches the macro-blind reason. The
+     * gate's substance — a real omitted `;` after a plain call is still reported, at the right line,
+     * naming the right token, at High severity — is asserted above. The level is pinned to what the
+     * shipped rule produces, so an AN-12 (or any later) change to it reddens here.
+     */
+    it('carries the shipped C missing-node confidence, not the `high` the brief assumed', () => {
+      const hits = scan(cSample(), BROKEN).hits
+      expect(hits).toHaveLength(2)
+      for (const hit of hits) {
+        expect(hit.confidence.level).toBe('medium')
+        expect(hit.confidence.reason).toBe(
+          'The c grammar expected this token given how far it could parse the file, and macro constructs are a known cause of that expectation in this language, so it is not evidence that the token is missing.',
+        )
+        // AN-10's surface is not reached here: these regions are `missing`, which its guard excludes,
+        // the fixture defines no macro, and no index is passed. Both halves stay pinned.
+        expect(hit.confidence.reason).not.toContain('is a macro defined in the analysed file set')
+      }
+    })
+
+    it('reports nothing on the same file with its semicolons present', () => {
+      // Without this arm the test above cannot distinguish "the rule reports a real defect" from
+      // "this grammar always says Missing `;` in a function body".
+      const result = scan(cSample(), VALID)
+      expect(result.hits).toEqual([])
+      expect(result.errorRegions).toBe(0)
+      expect(result.understood).toBe(true)
+    })
+
+    it('removes BOTH genuine findings under the broad C5 tolerance', () => {
+      // The proof R2 is unsafe as worded: the arm the brief called the only missing one.
+      const lines = BROKEN.split('\n')
+      const hits = scan(cSample(), BROKEN).hits
+      expect(hits.filter((hit) => !R2_BROAD(hit, lines))).toEqual([])
+    })
+
+    it('removes only the ALLCAPS call under the narrowed C5, which is the recorded reason R2 stays ungranted', () => {
+      const lines = BROKEN.split('\n')
+      const hits = scan(cSample(), BROKEN).hits
+      const kept = hits.filter((hit) => !R2_NARROW(hit, lines))
+      expect(kept.map((hit) => hit.range.startLine)).toEqual([2])
+      expect(kept[0]?.evidence[0]?.quote).toBe('    connect_database(cfg)')
+      // An ALLCAPS function and a macro call are the same characters to this rule, so the narrow
+      // form still deletes a real defect — it just leaves the plain one behind.
+      expect(hits[1]?.evidence[0]?.quote).toBe('    INITIALIZE_TABLE(cfg)')
+    })
+
+    it('discriminates on the line shape, so neither filter is vacuous in either direction', () => {
+      const brokenLines = BROKEN.split('\n')
+      // The predicate selects exactly the two lines the grammar reported, and nothing else in the file.
+      expect(
+        brokenLines.flatMap((line, index) => (isStatementCallWithoutSemicolon(line) ? [index + 1] : [])),
+      ).toEqual([2, 6])
+      // And the valid twin has no such line, so the broad filter cannot be firing on the fixture text.
+      expect(VALID.split('\n').filter(isStatementCallWithoutSemicolon)).toEqual([])
+      expect(isStatementCallWithoutSemicolon('    connect_database(cfg)')).toBe(true)
+      expect(isStatementCallWithoutSemicolon('    connect_database(cfg);')).toBe(false)
+      expect(isStatementCallWithoutSemicolon('void open_link(int cfg) {')).toBe(false)
+      expect(isStatementCallWithoutSemicolon('    return total;')).toBe(false)
+      expect(MACRO_NAME_SHAPE.test('INITIALIZE_TABLE')).toBe(true)
+      expect(MACRO_NAME_SHAPE.test('connect_database')).toBe(false)
+      expect(MACRO_NAME_SHAPE.test('main')).toBe(false)
+    })
+
+    /**
+     * The limit this item found while choosing the fixture, pinned so it cannot be forgotten: when a
+     * missing `;` sits *between* two statements, tree-sitter-c reads the pair as one K&R-style
+     * declaration — `macro_type_specifier name: connect_database type: (type_identifier)` followed by
+     * a `function_declarator` — so the tree is clean, `understood` stays true, and the file goes dark.
+     * The finding is not weakened here, it never exists. That is a shipped-code false negative and is
+     * reported to the auditor as such; nothing in this item changes product behaviour.
+     */
+    it('records the shape the grammar swallows entirely: a missing ";" between two statements', () => {
+      const swallowed = [
+        'void run_setup(int cfg) {',
+        '    connect_database(cfg)',
+        '    INITIALIZE_TABLE(cfg);',
+        '}',
+        '',
+      ].join('\n')
+      const result = scan(cSample(), swallowed)
+      expect(result.hits).toEqual([])
+      expect(result.errorRegions).toBe(0)
+      expect(result.understood).toBe(true)
+      // Same file with the semicolon restored: verdict-identical, which is the whole problem.
+      const fixed = swallowed.replace('connect_database(cfg)', 'connect_database(cfg);')
+      expect(scan(cSample(), fixed).hits).toEqual([])
+      expect(isStatementCallWithoutSemicolon(swallowed.split('\n')[1] ?? '')).toBe(true)
+    })
+
+    it('keeps the finding when the missing ";" follows a declaration, not a call', () => {
+      // A third real shape, measured: `int total = 0` with no `;` also reports, so the arm does not
+      // depend on the call form. Pinned because C5's wording keys on "call", which would drop it.
+      const result = scan(cSample(), 'int run_setup(int cfg) {\n    int total = 0\n    return total;\n}\n')
+      expect(result.hits).toHaveLength(1)
+      expect(result.hits[0]?.ruleId).toBe('tree-sitter/missing-node')
+      expect(result.hits[0]?.range.startLine).toBe(2)
+      expect(result.hits[0]?.message).toContain('Missing ";" at line 2, column 18.')
     })
   })
 })
