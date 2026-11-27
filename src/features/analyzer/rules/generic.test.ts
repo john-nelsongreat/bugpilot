@@ -169,6 +169,17 @@ describe('generic rule: empty error handler', () => {
     expect(hits(id, 'src/main.go', 'if err != nil {\n\treturn err\n}\n')).toHaveLength(0)
   })
 
+  it('bounds the Go empty-error window: 96 condition characters still fire, 97 deliberately do not', () => {
+    // F-241-2. Each window runs from after `if\s{1,8}` to `\berr\b` (or from `err` to `!=`), so a
+    // 95-character condition plus its separating space is exactly the measured 96-character bound.
+    // This is the re-widening guard: widening the window makes the second arm fire, and narrowing
+    // it makes the first stop — a comment cannot do that.
+    const fires = `if ${'x'.repeat(95)} err != nil { }`
+    const stops = `if ${'x'.repeat(96)} err != nil { }`
+    expect(hits(id, 'src/main.go', `${fires}\n`)).toHaveLength(1)
+    expect(hits(id, 'src/main.go', `${stops}\n`)).toHaveLength(0)
+  })
+
   it('does not fire on a handled error, a commented body or prose', () => {
     expect(hits(id, 'src/app.js', 'try { run() } catch (error) { log(error) }\n')).toHaveLength(0)
     expect(hits(id, 'src/app.js', 'try { run() } catch (error) { /* ignored on purpose */ }\n')).toHaveLength(0)

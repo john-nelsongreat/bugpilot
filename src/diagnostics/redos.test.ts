@@ -36,6 +36,10 @@ import { timingFloorMs, timingFloorReport } from '../test/timingFloor'
  * rules), so both files are registered in `SHAPE_TARGETS` below and judged by the same shape rule, never by a payload.
  * Timing coverage for the analyzer path still requires payloads measured from that path and is NOT provided here;
  * what is provided is that an unbounded re-walk in either registered file turns this gate red.
+ * F-241-2 then tightened GO_EMPTY_ERROR_CHECK's two `{0,2048}` windows to `{0,96}` and its `\s{1,64}` separator to `\s{1,8}`:
+ * the ceiling cost is linear in file length with a per-character cost set by the window and multiplied by the separator's
+ * backtracking, and 96/8 were the widest measured bounds whose adversarial ceiling arms stay inside the 1,500 ms analysis
+ * budget at 2,097,152 B. The S2 pins below hold both values so a re-widened bound reds this file.
  */
 
 /** The one file whose bounded pattern the two javascript stack-frame pins are about. */
@@ -989,8 +993,13 @@ describe('the analyzer domain is registered structurally — source-text shape, 
       'the JWT segment bound is gone — every `-eyJ` start re-walks the rest of the file for a `.` that never comes',
     ).toBe(true)
     expect(JWT_SHAPE_LITERAL?.source ?? '', 'the shipped JWT segment bound moved').toContain('{8,8192}')
-    expect(GO_SHAPE_LITERAL?.source ?? '', 'the shipped `\\s+` bound moved').toContain('\\s{1,64}')
-    expect(GO_SHAPE_LITERAL?.source ?? '', 'the shipped first `[^{\\n]*` bound moved').toContain('[^{\\n]{0,2048}')
+    expect(GO_SHAPE_LITERAL?.source ?? '', 'the shipped `\\s` separator bound moved').toContain('\\s{1,8}')
+    const goWindows = [...(GO_SHAPE_LITERAL?.source ?? '').matchAll(/\{0,(\d+)\}/g)].map((match) => Number(match[1]))
+    expect(
+      goWindows,
+      'the Go window bound moved — a re-widened window is a per-start re-walk of the rest of the file, so ' +
+        're-justify the number instead of widening it silently (F-241-2 measured 96 at the 2 MiB ceiling)',
+    ).toEqual([96, 96])
     const uncompilable = SHAPE_LITERALS.filter((literal) => !compiles(literal)).map((literal) => `${literal.file} ${literal.token}`)
     expect(uncompilable, 'a lifted analyzer token is not a real regex literal — the instrument is wrong').toEqual([])
     const refused = SHAPE_LITERALS.map((literal) => ({ literal, findings: structuralFindings(literal.source, literal.flags) })).filter(
@@ -1021,7 +1030,7 @@ describe('the analyzer domain is registered structurally — source-text shape, 
       'a legal alternative JWT bound was refused — the guard is pinned to 8192, not to "bounded"',
     ).toBe(true)
     // And the Go detector must go red on the one run a partial fix could leave unbounded.
-    const nearMiss = (GO_SHAPE_LITERAL?.source ?? '').replace('\\s{1,64}', '\\s+')
+    const nearMiss = (GO_SHAPE_LITERAL?.source ?? '').replace('\\s{1,8}', '\\s+')
     expect(nearMiss, 'the near-miss fixture did not change the shipped source').not.toBe(GO_SHAPE_LITERAL?.source ?? '')
     expect(
       structuralFindings(nearMiss, GO_SHAPE_LITERAL?.flags ?? '').length,

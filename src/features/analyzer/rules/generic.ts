@@ -58,7 +58,18 @@ const C_LIKE_EMPTY_CATCH_LANGUAGES: readonly SourceLanguage[] = [
 ]
 
 const C_LIKE_EMPTY_CATCH = /\bcatch\s*(?:\([^()\n]*\))?\s*\{\s*\}/g
-const GO_EMPTY_ERROR_CHECK = /\bif\s{1,64}[^{\n]{0,2048}\berr\b[^{\n]{0,2048}!=\s*nil\s*\{\s*\}/g
+/**
+ * F-241-2: the old `{0,2048}` windows were the entire ceiling cost. The rule is linear in file
+ * length with a per-character cost set by the window; at the 2,097,152-byte archive ceiling it
+ * measured 38.3 s on the audit box (57.3 s here) against a 1,500 ms analysis budget that is only
+ * checked between rules. The audited whitespace shape ('if' followed by 50 spaces) multiplies that
+ * by the separator's backtracking, so the separator bound matters as much as the window: 157.6 s
+ * with `\s{1,64}` against 2.9-5.6 s with 96-byte windows, and 0.39-0.95 s once the separator is 8.
+ * Both bounds are set from those measured ceilings — 96 characters of condition, 8 of separator —
+ * and the annotation fixture pins what still matches and what now deliberately stops. A longer
+ * condition, or more whitespace before it than the window can absorb, is not recognised.
+ */
+const GO_EMPTY_ERROR_CHECK = /\bif\s{1,8}[^{\n]{0,96}\berr\b[^{\n]{0,96}!=\s*nil\s*\{\s*\}/g
 
 function evidenceFor(file: RuleFile, lineIndex: number, quote?: string): DiagnosticEvidence[] {
   return [lineEvidence(file, lineIndex, quote)]
@@ -361,7 +372,10 @@ const emptyCatchRule: AnalyzerRule = {
           'If it is, add a comment explaining why; if not, log or rethrow with context.',
           'Run the tests that exercise the failure path.',
         ],
-        limitations: ['Only literally empty blocks are found. A handler that contains a comment or a single no-op statement is not reported.'],
+        limitations: [
+          'Only literally empty blocks are found. A handler that contains a comment or a single no-op statement is not reported.',
+          'A Go one-line error check is recognised only when the condition from "if" to the final "err" fits within 96 characters, with at most eight whitespace characters treated as the separator after "if".',
+        ],
       })
     }
 

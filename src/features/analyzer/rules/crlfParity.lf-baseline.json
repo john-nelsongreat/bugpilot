@@ -24,6 +24,30 @@
     ]
   },
   {
+    "file": "empty-catch-go-window.go",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/empty-catch",
+        "severity": "Low",
+        "range": {
+          "startLine": 8,
+          "startColumn": 5,
+          "endLine": 8,
+          "endColumn": 118
+        },
+        "message": "Empty error check.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 8",
+            "quote": "    if xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx err != nil { } // ruleid: bugpilot/generic/empty-catch",
+            "lineNumber": 8
+          }
+        ]
+      }
+    ]
+  },
+  {
     "file": "empty-catch.py",
     "findings": [
       {
