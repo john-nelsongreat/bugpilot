@@ -16,7 +16,11 @@ const TYPE_ERROR = /^TypeError:\s+(.+)$/
 const JAVASCRIPT_TYPE_ERROR =
   /(?:Cannot read propert|Cannot set propert|is not a function|Assignment to constant variable|Cannot convert undefined or null|Cannot destructure)/i
 const PYTHON_TYPE_ERROR =
-  /(?:unsupported operand type|can only concatenate|object is not (?:subscriptable|callable|iterable)|required positional argument|takes \d+ positional arguments?|object of type .+ has no len|not supported between instances of|unexpected keyword argument)/i
+  // Bounded to {1,300}, mirroring javascript.ts:18 after AN-23's ladder measured `object of type .+ has no len`
+  // walking a long run from every start offset (r 3.77 / 3.89 per doubling at the diagnose() boundary,
+  // an23-g1-pre-fix.log). The atom still spans any middle up to 300 characters, and a later occurrence of the
+  // prefix still matches, so only per-start work is capped.
+  /(?:unsupported operand type|can only concatenate|object is not (?:subscriptable|callable|iterable)|required positional argument|takes \d+ positional arguments?|object of type .{1,300} has no len|not supported between instances of|unexpected keyword argument)/i
 
 const ATTRIBUTE_ERROR = /^AttributeError:\s+(.+)$/
 const OBJECT_ATTRIBUTE =
@@ -29,7 +33,9 @@ const QUOTED_KEY = /^KeyError:\s+(['"])(.{1,120}?)\1\s*$/
 
 const INDEX_ERROR = /^IndexError:\s+(.+)$/
 const KNOWN_INDEX_ERROR =
-  /(?:list|string|tuple|range) index out of range|index .+ is out of bounds|too many indices/i
+  // Bounded to {1,300} for the same measured reason (r 3.96 / 3.93 per doubling, an23-g1-pre-fix.log); see the
+  // comment above PYTHON_TYPE_ERROR for why the bound caps per-start work instead of narrowing what a match spans.
+  /(?:list|string|tuple|range) index out of range|index .{1,300} is out of bounds|too many indices/i
 
 const FILE_NOT_FOUND =
   /^FileNotFoundError:\s+.*No such file or directory\s*:?\s*(['"])([^'"]{1,300})\1/i
