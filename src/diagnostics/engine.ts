@@ -22,6 +22,14 @@ export const MAX_ERROR_TEXT_LENGTH = 20_000
  */
 export const MAX_ACCEPTED_ERROR_TEXT_LENGTH = 200_000
 
+/**
+ * `reproductionDetails` is the only scanned input with no length refusal anywhere, and it is supplementary — the
+ * error text already carries the exception. A quarter of the error-text ceiling keeps the whole scanned text inside
+ * 1.25x of the previous bound while guaranteeing that the details head is read even when the error text fills its
+ * window, which a cap on the concatenation could not promise.
+ */
+const MAX_DETAILS_SCAN_LENGTH = MAX_ERROR_TEXT_LENGTH / 4
+
 const WINDOW_LIMITATION =
   'The paste exceeded 20,000 characters, so the engine analysed only the window around the final exception line; context outside that window was not scanned.'
 
@@ -1024,17 +1032,14 @@ function collectLanguageSignals(
   errorText: string,
   reproductionDetails: string,
 ): LanguageSignals {
-  const combined = reproductionDetails
-    ? `${errorText}\n${reproductionDetails}`
+  // `reproductionDetails` has no engine-side length refusal, and the taggers below re-walk a multi-dot run from every
+  // start offset; reading the whole tail measured 13,996.5 ms for 40 KB in one diagnose() call
+  // (an22-e2e-40k.before.log). Only this field is capped, at the scan: the error text arrives already windowed to
+  // MAX_ERROR_TEXT_LENGTH, so a cap on the concatenation would leave a full-window error text with no room for the
+  // details, and the head of the details must still tag even then.
+  const text = reproductionDetails
+    ? `${errorText}\n${reproductionDetails.slice(0, MAX_DETAILS_SCAN_LENGTH)}`
     : errorText
-  // `reproductionDetails` is an input with no engine-side length refusal, and the taggers below re-walk a
-  // multi-dot run from every start offset; reading the whole tail measured 13,996.5 ms for 40 KB in one diagnose()
-  // call (an22-e2e-40k.before.log). The cap goes here, at the scan, not on the stored field: the report and the
-  // user's own text stay whole, and the head of the details is kept so a marker early in a long paste still tags.
-  const text =
-    combined.length > MAX_ERROR_TEXT_LENGTH
-      ? combined.slice(0, MAX_ERROR_TEXT_LENGTH)
-      : combined
   const signals: LanguageSignals = { python: [], javascript: [] }
 
   for (const signal of LANGUAGE_SIGNALS) {

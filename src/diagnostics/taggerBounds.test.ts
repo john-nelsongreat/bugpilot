@@ -7,6 +7,10 @@ import { javascriptTypeErrorRule } from './rules/javascript'
  * window, the same shape `engine.ts:196` already carries. A bounded window keeps matching long paths because a
  * match may start later inside the run — so these tests pin that every realistic input the patterns exist to catch
  * still matches, at a length far past the bound, and that the python TypeError suppression still fires.
+ *
+ * The long runs travel in `errorText`, which is scanned whole up to MAX_ERROR_TEXT_LENGTH. `reproductionDetails` is
+ * budgeted at MAX_ERROR_TEXT_LENGTH / 4 by the scan-cost pin (scanCostBound.test.ts), so a 12,000-character run in
+ * that field would test the budget, not the tagger.
  */
 
 const GENERIC_TYPE_ERROR = 'TypeError: a value was not what the function expected'
@@ -22,23 +26,21 @@ describe('the bounded language taggers keep every realistic input', () => {
   })
 
   it('tags Python when a dotted identifier run far longer than the bound ends in .py', () => {
-    const details = `python3 ${'a.'.repeat(6000)}b.py`
-    expect(details.length).toBeGreaterThan(12_000)
+    const command = `python3 ${'a.'.repeat(6000)}b.py`
+    expect(command.length).toBeGreaterThan(12_000)
     const result = diagnose({
       language: 'auto',
-      errorText: GENERIC_TYPE_ERROR,
-      reproductionDetails: details,
+      errorText: `${GENERIC_TYPE_ERROR}\n${command}`,
     })
     expect(result.confidence.reason).toMatch(/Python/i)
   })
 
   it('tags JavaScript when a dotted identifier run far longer than the bound ends in .ts', () => {
-    const details = `node ${'a.'.repeat(6000)}b.ts`
-    expect(details.length).toBeGreaterThan(12_000)
+    const command = `node ${'a.'.repeat(6000)}b.ts`
+    expect(command.length).toBeGreaterThan(12_000)
     const result = diagnose({
       language: 'auto',
-      errorText: GENERIC_TYPE_ERROR,
-      reproductionDetails: details,
+      errorText: `${GENERIC_TYPE_ERROR}\n${command}`,
     })
     expect(result.confidence.reason).toMatch(/JavaScript/i)
   })
