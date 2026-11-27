@@ -20,6 +20,23 @@ export class DownloadError extends Error {
 }
 
 /**
+ * Raised when a cold grammar load does not finish within its own ceiling. It is distinct from
+ * `DownloadError` so a caller can tell "the grammar never finished loading" apart from "the file
+ * took too long", and report it without claiming the file ran out of parse time.
+ */
+export class GrammarLoadCeilingError extends Error {
+  grammar: GrammarId
+  ceilingMs: number
+
+  constructor(grammar: GrammarId, ceilingMs: number) {
+    super(`The ${grammar} grammar did not finish loading within ${ceilingMs} ms.`)
+    this.name = 'GrammarLoadCeilingError'
+    this.grammar = grammar
+    this.ceilingMs = ceilingMs
+  }
+}
+
+/**
  * Fetches one engine binary with a hard byte ceiling and its own abort signal. Grammars
  * range from 19 KiB to 5.3 MB, so the size has to be watched while reading: an oversized
  * asset must not be able to fill the worker heap before the limit applies.
@@ -135,6 +152,10 @@ const grammarCache = new Map<GrammarId, Promise<Language>>()
  * `onStage` is the AN-6 diagnostic seam: it names the boundaries inside a cold load (core init,
  * transport, compile) so a per-file span can be attributed instead of assumed. It is optional and
  * only writes where a caller installs it, so the engine worker path is untouched.
+ *
+ * `ceilingMs`, when set, bounds how long the caller waits for a cold load; it rejects with
+ * `GrammarLoadCeilingError` past the ceiling but leaves the raw load running and cached, so a later
+ * file of the same grammar can still reuse it once it finishes.
  */
 export function loadGrammar(
   grammar: GrammarId,
@@ -142,6 +163,7 @@ export function loadGrammar(
   signal?: AbortSignal | null,
   onDownloading?: (url: string) => void,
   onStage?: (stage: string, detail?: string) => void,
+  ceilingMs?: number,
 ): Promise<Language> {
   const existing = grammarCache.get(grammar)
   if (existing) {
@@ -170,5 +192,14 @@ export function loadGrammar(
     })
 
   grammarCache.set(grammar, promise)
+  if (ceilingMs !== undefined && ceilingMs > 0) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ceiling = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new GrammarLoadCeilingError(grammar, ceilingMs)), ceilingMs)
+    })
+    return Promise.race([promise, ceiling]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer)
+    })
+  }
   return promise
 }

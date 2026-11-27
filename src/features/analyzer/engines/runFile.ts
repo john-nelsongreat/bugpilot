@@ -3,7 +3,7 @@ import { makeRuleFile } from '../rules/context'
 import { AST_RULES } from './astQueries'
 import { evaluateAstRules } from './astRules'
 import type { GrammarId } from './assets'
-import { DownloadError, loadGrammar } from './treeSitter'
+import { DownloadError, GrammarLoadCeilingError, loadGrammar } from './treeSitter'
 import { Parser, Query, type Language } from './treeSitter'
 import { enginesFor } from './registry'
 import { RuffRunner, ruffHitToEngineHit } from './ruff'
@@ -116,12 +116,15 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
     return result
   }
 
-  const started = Date.now()
+  // The per-file work budget is measured from here on, but the base is moved past the grammar
+  // load window below: a cold load is capped by its own ceiling and must not be charged to the
+  // file's work clock. `totalBudgetMs` is unaffected and still counts from `runStartedAt`.
+  let workStartedAt = Date.now()
   const file = makeRuleFile(entry)
   ctx.onStage?.('rulefile-returned', `${entry.text.length} chars`)
   const outOfTime = (): boolean =>
     ctx.signal?.aborted === true ||
-    Date.now() - started > ctx.limits.perFileBudgetMs ||
+    Date.now() - workStartedAt > ctx.limits.perFileBudgetMs ||
     Date.now() - ctx.runStartedAt > ctx.limits.totalBudgetMs
 
   if (profile.grammar) {
@@ -134,13 +137,23 @@ export async function runEngineFile(entry: ArchiveEntry, ctx: EngineRunContext):
         ctx.signal,
         ctx.onDownloading,
         ctx.onStage,
+        ctx.limits.grammarLoadBudgetMs,
       )
       ctx.onStage?.(language ? 'load-returned' : 'load-returned-null', profile.grammar)
     } catch (error) {
       ctx.onStage?.('load-failed', profile.grammar)
       result.parse = 'engine-unavailable'
-      result.notes.push(`The ${profile.grammar} grammar could not be loaded: ${describeError(error)}`)
+      if (error instanceof GrammarLoadCeilingError) {
+        result.notes.push(
+          `The ${profile.grammar} grammar did not finish loading within the ${error.ceilingMs} ms grammar load budget; it was skipped.`,
+        )
+      } else {
+        result.notes.push(`The ${profile.grammar} grammar could not be loaded: ${describeError(error)}`)
+      }
     }
+
+    // The load window is closed; the work budget starts now so compile time is not charged to it.
+    workStartedAt = Date.now()
 
     if (language) {
       ctx.onStage?.('budget-check-entered', profile.grammar)

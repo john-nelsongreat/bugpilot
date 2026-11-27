@@ -39,6 +39,13 @@ export interface EngineFileResult {
 export interface EngineLimits {
   perFileBudgetMs: number
   totalBudgetMs: number
+  /**
+   * Ceiling for one cold grammar load (core init + transport + compile), kept separate from the
+   * per-file work budget so a slow first load is not misreported as the file itself being too
+   * slow. Only the load is capped here; the work done with the loaded grammar is still charged to
+   * `perFileBudgetMs`.
+   */
+  grammarLoadBudgetMs: number
   /** Refuse to hand a file this long to an engine; compared against decoded text length. */
   maxFileBytes: number
   /** Grammar and Ruff binaries are fetched whole; anything bigger is refused. */
@@ -50,6 +57,11 @@ export interface EngineLimits {
 export const DEFAULT_ENGINE_LIMITS: EngineLimits = {
   perFileBudgetMs: 3_000,
   totalBudgetMs: 120_000,
+  // Anchored above the observed cold-load maximum, not the p90. AN-6 measured a worst cold load
+  // of 14,849.7 ms; a p90 anchor (~3,500 ms) would wrongly refuse roughly a tenth of real loads,
+  // which is the bug this ceiling exists to keep off the per-file clock. 20,000 keeps ~5 s of head
+  // room over the worst observed load while still bounding a genuinely stuck download.
+  grammarLoadBudgetMs: 20_000,
   maxFileBytes: 2 * 1024 * 1024,
   // Measured from the build: the Ruff binary is 10,038,888 bytes and the largest grammar
   // (`c_sharp`) is 5,334,256, so the ceiling sits above both and still refuses an asset that

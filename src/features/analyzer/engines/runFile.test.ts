@@ -86,6 +86,17 @@ vi.mock('./treeSitter', () => ({
       this.code = code
     }
   },
+  GrammarLoadCeilingError: class GrammarLoadCeilingError extends Error {
+    grammar: string
+    ceilingMs: number
+
+    constructor(grammar: string, ceilingMs: number) {
+      super(`The ${grammar} grammar did not finish loading within ${ceilingMs} ms.`)
+      this.name = 'GrammarLoadCeilingError'
+      this.grammar = grammar
+      this.ceilingMs = ceilingMs
+    }
+  },
 }))
 
 vi.mock('./ruff', async (importOriginal) => {
@@ -109,6 +120,7 @@ vi.mock('./ruff', async (importOriginal) => {
 // `./treeSitter` and `./runFile` first, leaving these mocks inert. Bind them after a registry reset.
 let DownloadError: typeof import('./treeSitter').DownloadError
 let loadGrammar: typeof import('./treeSitter').loadGrammar
+let GrammarLoadCeilingError: typeof import('./treeSitter').GrammarLoadCeilingError
 let dedupeEngineHits: typeof import('./runFile').dedupeEngineHits
 let runEngineFile: typeof import('./runFile').runEngineFile
 
@@ -117,6 +129,7 @@ beforeAll(async () => {
   const treeSitterModule = await import('./treeSitter')
   DownloadError = treeSitterModule.DownloadError
   loadGrammar = treeSitterModule.loadGrammar
+  GrammarLoadCeilingError = treeSitterModule.GrammarLoadCeilingError
   const runFileModule = await import('./runFile')
   dedupeEngineHits = runFileModule.dedupeEngineHits
   runEngineFile = runFileModule.runEngineFile
@@ -378,6 +391,62 @@ describe('engine file run', () => {
     expect(result.parse).toBe('parsed')
     expect(result.enginesRan).toEqual(['tree-sitter'])
     expect(result.notes.join(' ')).toContain('before Ruff could check this file')
+  })
+
+  // AN-7: the per-file clock now starts after the grammar load. A slow load must not be charged
+  // to the work budget, but genuine post-load work must still be (the guard is not removed).
+  it('does not charge a slow grammar load to the per-file work budget', async () => {
+    let clock = 1_000
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    vi.mocked(loadGrammar).mockImplementationOnce(async (grammar: string) => {
+      clock += 5_000 // the load alone eats more than perFileBudgetMs
+      return { grammar } as unknown as Awaited<ReturnType<typeof loadGrammar>>
+    })
+    state.parse = () => cleanTree()
+    state.diagnostics = []
+
+    const result = await runEngineFile(
+      entry('app/app.py', PY),
+      context({ runStartedAt: 1_000, limits: { ...DEFAULT_ENGINE_LIMITS, perFileBudgetMs: 3_000 } }),
+    )
+
+    expect(result.parse).toBe('parsed')
+    expect(result.enginesRan).toContain('tree-sitter')
+    expect(result.notes.join(' ')).not.toContain('time budget ran out before this file could be parsed')
+  })
+
+  it('still charges work after the load to the per-file budget', async () => {
+    let clock = 1_000
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    vi.mocked(loadGrammar).mockImplementationOnce(
+      async (grammar: string) => ({ grammar }) as unknown as Awaited<ReturnType<typeof loadGrammar>>,
+    )
+    state.parse = () => {
+      clock += 5_000 // the parse work alone eats more than perFileBudgetMs
+      return cleanTree()
+    }
+    state.diagnostics = [diagnostic('F401', 1)]
+
+    const result = await runEngineFile(
+      entry('app/app.py', PY),
+      context({ runStartedAt: 1_000, limits: { ...DEFAULT_ENGINE_LIMITS, perFileBudgetMs: 3_000 } }),
+    )
+
+    expect(result.parse).toBe('parsed')
+    expect(result.enginesRan).toEqual(['tree-sitter'])
+    expect(result.notes.join(' ')).toContain('before Ruff could check this file')
+  })
+
+  it('reports a grammar that exceeds the load ceiling with a note naming the ceiling', async () => {
+    state.loadError = new GrammarLoadCeilingError('python', DEFAULT_ENGINE_LIMITS.grammarLoadBudgetMs)
+    state.diagnostics = []
+
+    const result = await runEngineFile(entry('app/app.py', PY), context())
+
+    expect(result.parse).toBe('engine-unavailable')
+    expect(result.notes.join(' ')).toContain('did not finish loading within')
+    expect(result.notes.join(' ')).toContain('grammar load budget')
+    expect(result.notes.join(' ')).not.toContain('time budget ran out before this file could be parsed')
   })
 
   it('honours a cancel that arrives while the file is open', async () => {
