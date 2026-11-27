@@ -139,15 +139,20 @@ function isJavaScriptFrameShaped(literal: LiftedLiteral): boolean {
 }
 
 /**
- * The three shapes that make an unbounded run expensive: a long run with no match available, a long path-shaped run
- * with a dot but no colon pair, and a long digit/colon run. Written as the audit measured them; their lengths are
- * 20,000 characters — `MAX_ERROR_TEXT_LENGTH`, the longest text any rule scan receives, so none of them probes a
- * path the shipped code can never reach.
+ * The shapes that make an unbounded run expensive: a long run with no match available, a long path-shaped run with a
+ * dot but no colon pair, a long digit/colon run, and a multi-dot identifier run — the shape a `[\w.-]+` tagger
+ * re-walks from every start offset (`an21-evidence.md`), which this payload set did not contain, so the growth gate
+ * was green over three measured quadratic literals. Written as the audit measured them; their lengths are 20,000
+ * characters — `MAX_ERROR_TEXT_LENGTH`, the longest text any rule scan receives, so none of them probes a path the
+ * shipped code can never reach. The dotted segment-length variant (`ab.ab.…`) was measured too and hits the same
+ * class, but it is left out: two added shapes took this file from 26.6 s to 58.1 s, and the one shape below is what
+ * the pre-fix control refuses.
  */
 const PAYLOADS: ReadonlyArray<{ readonly name: string; readonly text: string }> = [
   { name: 'unbroken letter run', text: '"' + 'A'.repeat(19998) + ' ' },
   { name: 'path-shaped run with one dot', text: 'at ' + 'p'.repeat(19994) + '.js' },
   { name: 'digit and colon run', text: 'x:'.repeat(5000) + ' ' + '9'.repeat(9998) + ':' },
+  { name: 'multi-dot identifier run', text: 'a.'.repeat(10000) },
 ]
 
 for (const payload of PAYLOADS) {
@@ -157,7 +162,7 @@ for (const payload of PAYLOADS) {
 }
 
 /**
- * The same three shapes as builders that take a length, so the growth ladder can measure a shape at `L` and at `2L`
+ * The same shapes as builders that take a length, so the growth ladder can measure a shape at `L` and at `2L`
  * without a second copy of the construction. `PAYLOADS` above stays the `2L` instance the ms diagnostic reports on,
  * and the two are pinned equal in the test rather than assumed equal here: a builder that drifted from the shipped
  * payload would be timing a shape this gate has no history of.
@@ -166,9 +171,10 @@ const SHAPES: ReadonlyArray<{ readonly name: string; readonly build: (length: nu
   { name: 'unbroken letter run', build: (length) => '"' + 'A'.repeat(length - 2) + ' ' },
   { name: 'path-shaped run with one dot', build: (length) => 'at ' + 'p'.repeat(length - 6) + '.js' },
   { name: 'digit and colon run', build: (length) => 'x:'.repeat(length / 4) + ' ' + '9'.repeat(length / 2 - 2) + ':' },
+  { name: 'multi-dot identifier run', build: (length) => 'a.'.repeat(Math.floor(length / 2)) + (length % 2 === 1 ? 'a' : '') },
 ]
 
-// The ceiling holds for everything the ladder builds at either arm, not only for the three hand-written payloads.
+// The ceiling holds for everything the ladder builds at either arm, not only for the four hand-written payloads.
 for (const shape of SHAPES) {
   for (const length of [LENGTH_HALF, MAX_ERROR_TEXT_LENGTH]) {
     const built = shape.build(length)
@@ -179,7 +185,7 @@ for (const shape of SHAPES) {
 }
 
 /**
- * Same three payloads, same best-of-3 per payload, same worst across payloads as the version that handed back a bare
+ * Same payloads, same best-of-3 per payload, same worst across payloads as the version that handed back a bare
  * number — no measurement moved. It now also names which payload was worst, because an offender has to be reported
  * with the input that triggered it and a second timing loop would be a fork of this one. Every call starts by clearing
  * `lastIndex`, because a pattern carrying `g` resumes `test` where its previous match ended: an arm timed from there
@@ -218,7 +224,7 @@ interface ShapeGrowth {
  * One interleaved ladder for one pattern: `L` and `2L` alternate inside the same attempt loop, so a scheduler hiccup
  * lands on both arms of the same shape and the ratio survives it. Timed arm-then-arm, a starved stretch inflates
  * whichever arm happened to run inside it, which is the failure mode this gate was rewritten to remove. The min of
- * each arm feeds the ratio, and the worst ratio across the three shapes is what a pattern is judged on. `lastIndex` is
+ * each arm feeds the ratio, and the worst ratio across the shapes is what a pattern is judged on. `lastIndex` is
  * cleared in front of every timed call so both arms of a shape start at the same offset: with `g` on a pattern the
  * `2L` arm would otherwise run from wherever the `L` arm's match stopped, and the ratio would then be measuring a
  * difference in start position instead of a difference in length.
@@ -310,7 +316,7 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
   })
 
   it('times every lifted pattern against the adversarial payloads', () => {
-    expect(PAYLOADS).toHaveLength(3)
+    expect(PAYLOADS).toHaveLength(4)
     const timings = LITERALS.map((literal) => {
       const run = worstPayloadRun(compile(literal))
       return { file: literal.file, token: literal.token, ms: run.ms, payload: run.payload }
@@ -340,7 +346,7 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
     expect(
       SHAPES.map((shape, index) => shape.build(MAX_ERROR_TEXT_LENGTH) === PAYLOADS[index]?.text),
       'a ladder shape builder no longer rebuilds the payload it was derived from',
-    ).toEqual([true, true, true])
+    ).toEqual(new Array(PAYLOADS.length).fill(true))
 
     const ladders = LITERALS.map((literal) => ({
       file: literal.file,

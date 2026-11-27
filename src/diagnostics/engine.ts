@@ -181,7 +181,11 @@ const LANGUAGE_SIGNALS: ReadonlyArray<{
     language: 'python',
     label: 'a .py filename',
     weight: 1,
-    pattern: /\b[\w.-]+\.py\b/i,
+    // Bounded to {1,300} for the same reason as the javascript frame pattern further down: `[\w.-]+` re-walked a
+    // multi-dot identifier run from every start offset and measured quadratic through diagnose() (r ≈ 4.0 per
+    // doubling, an21-quadratic-growth.log). A match may start later inside the run, so a path far longer than 300
+    // characters still tags; only per-start work is capped.
+    pattern: /\b[\w.-]{1,300}\.py\b/i,
   },
   {
     language: 'python',
@@ -223,7 +227,10 @@ const LANGUAGE_SIGNALS: ReadonlyArray<{
     language: 'javascript',
     label: 'a .js or .ts filename',
     weight: 1,
-    pattern: /\b[\w.-]+\.(?:js|mjs|cjs|jsx|ts|tsx)\b/i,
+    // Bounded to {1,300} like the .py tagger above; the multi-dot run re-walked from every start offset measured
+    // quadratic (r ≈ 4.0 per doubling, an21-quadratic-growth.log), and a match starting later in the run keeps
+    // matching paths far longer than 300 characters.
+    pattern: /\b[\w.-]{1,300}\.(?:js|mjs|cjs|jsx|ts|tsx)\b/i,
   },
   {
     language: 'javascript',
@@ -1017,9 +1024,17 @@ function collectLanguageSignals(
   errorText: string,
   reproductionDetails: string,
 ): LanguageSignals {
-  const text = reproductionDetails
+  const combined = reproductionDetails
     ? `${errorText}\n${reproductionDetails}`
     : errorText
+  // `reproductionDetails` is an input with no engine-side length refusal, and the taggers below re-walk a
+  // multi-dot run from every start offset; reading the whole tail measured 13,996.5 ms for 40 KB in one diagnose()
+  // call (an22-e2e-40k.before.log). The cap goes here, at the scan, not on the stored field: the report and the
+  // user's own text stay whole, and the head of the details is kept so a marker early in a long paste still tags.
+  const text =
+    combined.length > MAX_ERROR_TEXT_LENGTH
+      ? combined.slice(0, MAX_ERROR_TEXT_LENGTH)
+      : combined
   const signals: LanguageSignals = { python: [], javascript: [] }
 
   for (const signal of LANGUAGE_SIGNALS) {
