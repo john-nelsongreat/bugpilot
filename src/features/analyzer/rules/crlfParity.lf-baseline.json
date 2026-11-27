@@ -1,0 +1,964 @@
+[
+  {
+    "file": "bidi-control.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/bidi-control-character",
+        "severity": "High",
+        "range": {
+          "startLine": 1,
+          "startColumn": 15,
+          "endLine": 1,
+          "endColumn": 16
+        },
+        "message": "Bidirectional control character \\u202e (RIGHT-TO-LEFT OVERRIDE).",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 1",
+            "quote": "label = \"order\\u202etotal\"  # ruleid: bugpilot/generic/bidi-control-character",
+            "lineNumber": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "empty-catch.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/empty-catch",
+        "severity": "Low",
+        "range": {
+          "startLine": 4,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 68
+        },
+        "message": "Empty except block.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 4",
+            "quote": "    except ValueError: pass  # ruleid: bugpilot/generic/empty-catch",
+            "lineNumber": 4
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "insecure-http-url.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/insecure-http-url",
+        "severity": "Low",
+        "range": {
+          "startLine": 1,
+          "startColumn": 11,
+          "endLine": 1,
+          "endColumn": 64
+        },
+        "message": "Literal URL uses the http scheme.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 1",
+            "quote": "http://build-cache.partner-host.invalid/v2/index.json",
+            "lineNumber": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "invalid-json.json",
+    "findings": [
+      {
+        "ruleId": "bugpilot/syntax/json",
+        "severity": "High",
+        "range": {
+          "startLine": 3,
+          "startColumn": 3,
+          "endLine": 3,
+          "endColumn": 3
+        },
+        "message": "Invalid JSON: Expected double-quoted property name",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "  count: 4  // ruleid: bugpilot/syntax/json",
+            "lineNumber": 3
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "jsonc-ok.json",
+    "findings": []
+  },
+  {
+    "file": "large-file.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/large-file",
+        "severity": "Low",
+        "range": {
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 1,
+          "endColumn": 38
+        },
+        "message": "Large file: 4,012 lines, 20,088 characters.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 1",
+            "quote": "# ruleid: bugpilot/generic/large-file",
+            "lineNumber": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "long-line.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/long-line",
+        "severity": "Low",
+        "range": {
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 2,
+          "endColumn": 1088
+        },
+        "message": "1 line longer than 1,000 characters.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 2",
+            "quote": "blob = \"a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9Rq2Tm4Xv8Nb3Ls6Fc1Jh5a7Kd9R…",
+            "lineNumber": 2
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "merge-conflict.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/merge-conflict-markers",
+        "severity": "High",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 15
+        },
+        "message": "Merge-conflict markers are still in this file.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "<<<<<<< ours  # ruleid: bugpilot/generic/merge-conflict-markers",
+            "lineNumber": 3
+          },
+          {
+            "source": "code snippet",
+            "label": "Line 7",
+            "quote": ">>>>>>> theirs",
+            "lineNumber": 7
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "mixed-indentation.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/mixed-indentation",
+        "severity": "Low",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 61
+        },
+        "message": "This file indents lines with both tabs and spaces.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "    second = 2  # ruleid: bugpilot/generic/mixed-indentation",
+            "lineNumber": 3
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "mixed-line-endings.py",
+    "findings": []
+  },
+  {
+    "file": "secret-bare-text.conf",
+    "findings": [
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 76
+        },
+        "message": "A bare config line assigns a literal secret after the colon.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "password: Tq…8M  # ruleid: bugpilot/secret/credential-assignment",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 4,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 80
+        },
+        "message": "A bare config line assigns a literal secret after the colon.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 4",
+            "quote": "access_token: Wf…2K  # ruleid: bugpilot/secret/credential-assignment",
+            "lineNumber": 4
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 95
+        },
+        "message": "A bare config line assigns a literal secret after the colon.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 5",
+            "quote": "password: Mv…7R # rotate quarterly  # ruleid: bugpilot/secret/credential-assignment",
+            "lineNumber": 5
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "secret-bare-yaml.yaml",
+    "findings": [
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 6,
+          "startColumn": 1,
+          "endLine": 6,
+          "endColumn": 76
+        },
+        "message": "A bare config line assigns a literal secret after the colon.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "password: qW…5L  # ruleid: bugpilot/secret/credential-assignment",
+            "lineNumber": 6
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 7,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 75
+        },
+        "message": "A bare config line assigns a literal secret after the colon.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 7",
+            "quote": "api_key: kM…4R  # ruleid: bugpilot/secret/credential-assignment",
+            "lineNumber": 7
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 80
+        },
+        "message": "A bare config line assigns a literal secret after the colon.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 8",
+            "quote": "client-secret: bN…A6  # ruleid: bugpilot/secret/credential-assignment",
+            "lineNumber": 8
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 9,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 29
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 9",
+            "quote": "\npassword: \"Zt…2D\"",
+            "lineNumber": 9
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "secret-hyphenated-keys.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 46
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 5",
+            "quote": "\ndb-client-secret = \"Zx…w2\"",
+            "lineNumber": 5
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 6,
+          "startColumn": 4,
+          "endLine": 6,
+          "endColumn": 46
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": " client secret = \"Zx…w3\"",
+            "lineNumber": 6
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 7,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 37
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 7",
+            "quote": "\napi-key = \"Zx…w4\"",
+            "lineNumber": 7
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 40
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 8",
+            "quote": "\nauth token = \"Zx…w5\"",
+            "lineNumber": 8
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 9,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 47
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 9",
+            "quote": "\npassword-strength = \"Zx…w6\"",
+            "lineNumber": 9
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "secret-structured.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/secret/jwt",
+        "severity": "Critical",
+        "range": {
+          "startLine": 1,
+          "startColumn": 16,
+          "endLine": 1,
+          "endColumn": 158
+        },
+        "message": "Possible hard-coded JSON Web Token.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 1",
+            "quote": "ey…Uu",
+            "lineNumber": 1
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/private-key-block",
+        "severity": "Critical",
+        "range": {
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 2,
+          "endColumn": 32
+        },
+        "message": "Private key block in this file.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 2",
+            "quote": "-----BEGIN RSA PRIVATE KEY-----",
+            "lineNumber": 2
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/connection-string",
+        "severity": "Critical",
+        "range": {
+          "startLine": 4,
+          "startColumn": 11,
+          "endLine": 4,
+          "endColumn": 80
+        },
+        "message": "Connection string contains an embedded password.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 4",
+            "quote": "postgres://reporting:Kq…b3@db.internal.invalid:5432/metrics",
+            "lineNumber": 4
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 6,
+          "startColumn": 1,
+          "endLine": 6,
+          "endColumn": 45
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "\napi_key = \"Zk…Pa\"",
+            "lineNumber": 6
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "secret-token-benign.py",
+    "findings": []
+  },
+  {
+    "file": "secret-token-words.js",
+    "findings": [
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 4,
+          "startColumn": 7,
+          "endLine": 4,
+          "endColumn": 41
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 4",
+            "quote": " token = \"Zx…w2\"",
+            "lineNumber": 4
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 5,
+          "startColumn": 7,
+          "endLine": 5,
+          "endColumn": 41
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 5",
+            "quote": " TOKEN = \"Zx…w7\"",
+            "lineNumber": 5
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 6,
+          "startColumn": 7,
+          "endLine": 6,
+          "endColumn": 41
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": " Token = \"Zx…b4\"",
+            "lineNumber": 6
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 7,
+          "startColumn": 7,
+          "endLine": 7,
+          "endColumn": 42
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 7",
+            "quote": " bearer = \"Zx…w2\"",
+            "lineNumber": 7
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 8,
+          "startColumn": 7,
+          "endLine": 8,
+          "endColumn": 48
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 8",
+            "quote": " bearer_token = \"Zx…w2\"",
+            "lineNumber": 8
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 9,
+          "startColumn": 7,
+          "endLine": 9,
+          "endColumn": 47
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 9",
+            "quote": " private_key = \"Zx…w2\"",
+            "lineNumber": 9
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "secret-token-words.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 32
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "\ntoken = \"Zx…q9\"",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 4,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 35
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 4",
+            "quote": "\nTOKEN = \"Zx…w2\"",
+            "lineNumber": 4
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 35
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 5",
+            "quote": "\nToken = \"Zx…w7\"",
+            "lineNumber": 5
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 6,
+          "startColumn": 1,
+          "endLine": 6,
+          "endColumn": 36
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "\nbearer = \"Zx…w2\"",
+            "lineNumber": 6
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 7,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 42
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 7",
+            "quote": "\nbearer_token = \"Zx…w2\"",
+            "lineNumber": 7
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 41
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 8",
+            "quote": "\nprivate_key = \"Zx…w2\"",
+            "lineNumber": 8
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "secret-vendor-tokens.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/secret/aws-access-key",
+        "severity": "Critical",
+        "range": {
+          "startLine": 1,
+          "startColumn": 18,
+          "endLine": 1,
+          "endColumn": 38
+        },
+        "message": "Possible AWS access key id.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 1",
+            "quote": "AK…XN",
+            "lineNumber": 1
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/credential-assignment",
+        "severity": "Critical",
+        "range": {
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 2,
+          "endColumn": 60
+        },
+        "message": "A credential-like name is assigned a literal value.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 2",
+            "quote": "\nGITHUB_API_KEY = \"gh…Rt\"",
+            "lineNumber": 2
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/github-token",
+        "severity": "Critical",
+        "range": {
+          "startLine": 2,
+          "startColumn": 19,
+          "endLine": 2,
+          "endColumn": 59
+        },
+        "message": "Possible GitHub token.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 2",
+            "quote": "gh…Rt",
+            "lineNumber": 2
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/slack-token",
+        "severity": "Critical",
+        "range": {
+          "startLine": 3,
+          "startColumn": 18,
+          "endLine": 3,
+          "endColumn": 44
+        },
+        "message": "Possible Slack token.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "xo…Ls",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/secret/stripe-live-key",
+        "severity": "Critical",
+        "range": {
+          "startLine": 4,
+          "startColumn": 15,
+          "endLine": 4,
+          "endColumn": 49
+        },
+        "message": "Possible Stripe live secret key.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 4",
+            "quote": "sk…5F",
+            "lineNumber": 4
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "small-file.py",
+    "findings": []
+  },
+  {
+    "file": "todo-marker.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/todo-marker",
+        "severity": "Low",
+        "range": {
+          "startLine": 1,
+          "startColumn": 3,
+          "endLine": 1,
+          "endColumn": 7
+        },
+        "message": "TODO marker in this file.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 1",
+            "quote": "# TODO move this out of the request path  ruleid: bugpilot/generic/todo-marker",
+            "lineNumber": 1
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/generic/todo-marker",
+        "severity": "Low",
+        "range": {
+          "startLine": 2,
+          "startColumn": 3,
+          "endLine": 2,
+          "endColumn": 8
+        },
+        "message": "FIXME marker in this file.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 2",
+            "quote": "# FIXME after the migration lands  ruleid: bugpilot/generic/todo-marker",
+            "lineNumber": 2
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/generic/todo-marker",
+        "severity": "Low",
+        "range": {
+          "startLine": 3,
+          "startColumn": 3,
+          "endLine": 3,
+          "endColumn": 7
+        },
+        "message": "HACK marker in this file.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "# HACK keep the old column readable for one release  ruleid: bugpilot/generic/todo-marker",
+            "lineNumber": 3
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "zero-width.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/zero-width-character",
+        "severity": "Medium",
+        "range": {
+          "startLine": 1,
+          "startColumn": 11,
+          "endLine": 1,
+          "endColumn": 12
+        },
+        "message": "Zero-width character \\u200b (ZERO WIDTH SPACE).",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 1",
+            "quote": "name = \"re\\u200bport\"  # ruleid: bugpilot/generic/zero-width-character",
+            "lineNumber": 1
+          }
+        ]
+      }
+    ]
+  }
+]

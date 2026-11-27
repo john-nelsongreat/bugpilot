@@ -1,6 +1,6 @@
 import type { DiagnosticEvidence } from '../../../diagnostics/types'
 import type { SourceLanguage } from '../archive/classify'
-import { MAX_RULE_HITS, lineEvidence, lineIndexAt, quoteLine, rangeForLine, rangeFromOffsets } from './context'
+import { MAX_RULE_HITS, lineEvidence, lineIndexAt, logicalLine, quoteLine, rangeForLine, rangeFromOffsets } from './context'
 import type { AnalyzerRule, RuleFile, RuleHit } from './types'
 
 const LANGUAGES_WITH_INDENTATION_SEMANTICS: readonly SourceLanguage[] = [
@@ -294,10 +294,15 @@ const largeFileRule: AnalyzerRule = {
   description: `Finds files over ${LARGE_FILE_LINES.toLocaleString('en-US')} lines or ${Math.round(LARGE_FILE_CHARACTERS / 1_024).toLocaleString('en-US')} KiB of text.`,
   check: (file) => {
     if (file.lines.length <= LARGE_FILE_LINES && file.text.length <= LARGE_FILE_CHARACTERS) return []
+    // The reported size must not depend on the checkout's line endings: the LF and CRLF arms of
+    // the same logical content are one finding, so every line-terminating CR is subtracted and
+    // nothing else. On a LF file this is exactly `file.text.length`.
+    const crTerminators = file.lines.filter((line) => line.endsWith('\r')).length
+    const logicalCharacters = file.text.length - crTerminators
     return [
       {
         range: rangeForLine(0, file.lines[0] ?? ''),
-        message: `Large file: ${file.lines.length.toLocaleString('en-US')} lines, ${file.text.length.toLocaleString('en-US')} characters.`,
+        message: `Large file: ${file.lines.length.toLocaleString('en-US')} lines, ${logicalCharacters.toLocaleString('en-US')} characters.`,
         explanation:
           'Files this large are reviewed less carefully and are more likely to hide a problem in a region nobody re-reads. Size alone is not a defect, so this is reported as a maintenance observation.',
         confidence: {
@@ -376,7 +381,7 @@ const emptyCatchRule: AnalyzerRule = {
 
     if (file.language === 'python') {
       for (let index = 0; index < file.lines.length; index += 1) {
-        const line = file.lines[index]
+        const line = logicalLine(file.lines[index])
         const match = /^([ \t]*)except\b[^:\n]*:(.*)$/.exec(line)
         if (!match) continue
         const rest = match[2].trim()

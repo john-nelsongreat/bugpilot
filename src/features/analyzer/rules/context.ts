@@ -58,6 +58,17 @@ export function makeRuleFile(entry: Pick<ArchiveEntry, 'name' | 'text' | 'langua
   }
 }
 
+/**
+ * The string a pattern or a quote should see: exactly one trailing `\r` removed, nothing else.
+ * `makeRuleFile` splits on `\n`, which keeps the `\r` of a CRLF file on every line, and in
+ * JavaScript `.` does not match `\r`, so an end-anchored pattern can never reach `$`. The strip
+ * happens at the points of use, never in `makeRuleFile`: `mixed-line-endings` reads the raw line
+ * on purpose, because the trailing CR is the fact that rule exists to report.
+ */
+export function logicalLine(line: string): string {
+  return line.endsWith('\r') ? line.slice(0, -1) : line
+}
+
 export function lineIndexAt(lineStarts: readonly number[], offset: number): number {
   let low = 0
   let high = lineStarts.length - 1
@@ -98,7 +109,7 @@ export function lineEvidence(file: RuleFile, lineIndex: number, quote?: string):
   return {
     source: 'code snippet',
     label: `Line ${lineIndex + 1}`,
-    quote: quote ?? quoteLine(file.lines[lineIndex] ?? ''),
+    quote: logicalLine(quote ?? quoteLine(file.lines[lineIndex] ?? '')),
     lineNumber: lineIndex + 1,
   }
 }
