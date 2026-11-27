@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { GRAMMAR_IDS, type GrammarId } from './engineSources'
 import { MINIMAL_WASM } from './featureProbe'
 import { DownloadError, fetchWasmCapped } from './treeSitter'
 
@@ -126,3 +129,205 @@ describe('fetchWasmCapped', () => {
     await expect(fetchWasmCapped(GRAMMAR_URL, 10_000)).rejects.toThrow('HTTP 404')
   })
 })
+
+/**
+ * AN-7's ceiling (`loadGrammar`'s `Promise.race`) is untested by `runFile.test.ts`, which mocks
+ * `./treeSitter` and supplies a fake `GrammarLoadCeilingError`, so it never executes this code.
+ * These cases drive the real module through the real WebAssembly loader. Sources are registered
+ * again on a fresh module instance with filesystem paths — the Node CLI route documented in
+ * `engineSources.ts` — because the Vite `?url` registration from `setup.ts` names paths only a
+ * browser can fetch, while `Parser.init` reads the core with `fs` in this process. Every case
+ * uses its own grammar id so a cache entry left by another case cannot satisfy it.
+ */
+
+const MAX_GRAMMAR_BYTES = 8_000_000
+const CEILING_MS = 25
+
+type TreeSitterModule = typeof import('./treeSitter')
+
+interface LoaderSystem {
+  module: TreeSitterModule
+  coreUrl: string
+  grammarUrl: (grammar: GrammarId) => string
+}
+
+interface Deferred<T> {
+  promise: Promise<T>
+  resolve: (value: T) => void
+  reject: (reason: unknown) => void
+}
+
+function defer<T>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+let systemPromise: Promise<LoaderSystem> | null = null
+
+function loaderSystem(): Promise<LoaderSystem> {
+  systemPromise ??= (async () => {
+    vi.resetModules()
+    const engines = await import('./engineSources')
+    const coreUrl = resolve(process.cwd(), 'node_modules/web-tree-sitter/web-tree-sitter.wasm')
+    const grammarUrl = (grammar: GrammarId): string =>
+      resolve(process.cwd(), `node_modules/tree-sitter-wasm/out/${grammar}/tree-sitter-${grammar}.wasm`)
+    engines.configureEngineSources({
+      grammarUrls: Object.fromEntries(GRAMMAR_IDS.map((id) => [id, grammarUrl(id)])) as Record<GrammarId, string>,
+      treeSitterCoreUrl: coreUrl,
+      ruffWasmUrl: resolve(process.cwd(), 'node_modules/@astral-sh/ruff-wasm-web/ruff_wasm_bg.wasm'),
+    })
+    return { module: await import('./treeSitter'), coreUrl, grammarUrl }
+  })()
+  return systemPromise
+}
+
+/**
+ * Routes the stubbed `fetch`: the tree-sitter core is answered with its real bytes in case this
+ * process takes the loader's fetch path, and every grammar request goes to `onGrammarFetch`,
+ * which each test keeps pending until it decides the load may move.
+ */
+function stubRoutedFetch(system: LoaderSystem, onGrammarFetch: () => Promise<unknown>): void {
+  const coreBytes = new Uint8Array(readFileSync(system.coreUrl))
+  const fetchMock = vi.fn((input: unknown) => {
+    if (String(input) === system.coreUrl) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        body: undefined,
+        arrayBuffer: async () => coreBytes.slice().buffer,
+      })
+    }
+    return onGrammarFetch()
+  })
+  vi.stubGlobal('fetch', fetchMock)
+}
+
+function grammarResponse(system: LoaderSystem, grammar: GrammarId) {
+  return streamedResponse([new Uint8Array(readFileSync(system.grammarUrl(grammar)))])
+}
+
+async function until(predicate: () => boolean, attempts = 400): Promise<void> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (predicate()) return
+    await new Promise((done) => setTimeout(done, 5))
+  }
+  throw new Error('the awaited condition never became true')
+}
+
+describe('loadGrammar grammar-load ceiling', () => {
+  it(
+    'rejects with GrammarLoadCeilingError once the raw load outlives its ceiling',
+    async () => {
+      // Detects: deleting the `if (ceilingMs !== undefined && ceilingMs > 0)` block, or a ceiling
+      // that rejects with any other error. `instanceof` also rules out a green for the wrong
+      // reason: a DownloadError from a failed init or fetch is a different class.
+      const system = await loaderSystem()
+      const grammar: GrammarId = 'bash'
+      const pending = defer<unknown>()
+      stubRoutedFetch(system, () => pending.promise)
+
+      const error = await system.module
+        .loadGrammar(grammar, MAX_GRAMMAR_BYTES, null, undefined, undefined, CEILING_MS)
+        .then(
+          () => null,
+          (caught: unknown) => caught,
+        )
+      expect(error).toBeInstanceOf(system.module.GrammarLoadCeilingError)
+      const ceiling = error as { name: string; ceilingMs: number; grammar: string }
+      expect(ceiling.name).toBe('GrammarLoadCeilingError')
+      expect(ceiling.ceilingMs).toBe(CEILING_MS)
+      expect(ceiling.grammar).toBe(grammar)
+    },
+    15_000,
+  )
+
+  it(
+    'does not arm the ceiling when ceilingMs is omitted or zero',
+    async () => {
+      // Detects: `ceilingMs > 0` becoming `>= 0`, or the race being added unconditionally. The
+      // deferred response only arrives after a macrotask, so a load that armed a 0 ms ceiling
+      // would reject before the language could ever be built.
+      const system = await loaderSystem()
+      for (const [grammar, ceilingMs] of [
+        ['go', undefined],
+        ['ruby', 0],
+      ] as const) {
+        const pending = defer<unknown>()
+        stubRoutedFetch(system, () => pending.promise)
+        const load = system.module.loadGrammar(grammar, MAX_GRAMMAR_BYTES, null, undefined, undefined, ceilingMs)
+        await new Promise((done) => setTimeout(done, 10))
+        pending.resolve(grammarResponse(system, grammar))
+        await expect(load).resolves.toBeInstanceOf(system.module.Language)
+      }
+    },
+    30_000,
+  )
+
+  it(
+    'leaves an outlived load running and cached for the next file',
+    async () => {
+      // Detects: a `.finally`/`.catch` that evicts the cache when the ceiling rejects. The later
+      // loads must reuse the original running load — one fetch, one Language instance — not start
+      // a second one.
+      const system = await loaderSystem()
+      const grammar: GrammarId = 'c'
+      const pending = defer<unknown>()
+      let grammarFetches = 0
+      stubRoutedFetch(system, () => {
+        grammarFetches += 1
+        return pending.promise
+      })
+
+      await expect(
+        system.module.loadGrammar(grammar, MAX_GRAMMAR_BYTES, null, undefined, undefined, CEILING_MS),
+      ).rejects.toBeInstanceOf(system.module.GrammarLoadCeilingError)
+      pending.resolve(grammarResponse(system, grammar))
+      const first = await system.module.loadGrammar(grammar, MAX_GRAMMAR_BYTES)
+      const second = await system.module.loadGrammar(grammar, MAX_GRAMMAR_BYTES)
+      expect(first).toBe(second)
+      expect(first).toBeInstanceOf(system.module.Language)
+      expect(grammarFetches).toBe(1)
+    },
+    15_000,
+  )
+
+  it(
+    'evicts a load that genuinely fails after its ceiling',
+    async () => {
+      // Detects: the `:186-192` `.catch` eviction regressing — a load that fails on its own must
+      // be retried — and proves the previous case is not just "the cache never lets go".
+      const system = await loaderSystem()
+      const grammar: GrammarId = 'yaml'
+      const first = defer<unknown>()
+      const second = defer<unknown>()
+      const queue = [first, second]
+      let grammarFetches = 0
+      stubRoutedFetch(system, () => {
+        grammarFetches += 1
+        const next = queue.shift()
+        return next ? next.promise : Promise.reject(new Error('unexpected third grammar fetch'))
+      })
+
+      await expect(
+        system.module.loadGrammar(grammar, MAX_GRAMMAR_BYTES, null, undefined, undefined, CEILING_MS),
+      ).rejects.toBeInstanceOf(system.module.GrammarLoadCeilingError)
+      // The ceiling can beat the core init, so wait until the grammar fetch is really in flight
+      // before failing it; after that the eviction is a pure microtask chain.
+      await until(() => grammarFetches === 1)
+      first.reject(new Error('the network dropped the grammar'))
+      await new Promise((done) => setTimeout(done, 0))
+      second.resolve(grammarResponse(system, grammar))
+      const language = await system.module.loadGrammar(grammar, MAX_GRAMMAR_BYTES)
+      expect(language).toBeInstanceOf(system.module.Language)
+      expect(grammarFetches).toBe(2)
+    },
+    15_000,
+  )
+})
+
