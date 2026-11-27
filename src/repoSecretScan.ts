@@ -72,6 +72,10 @@ const WAIVER_SOURCE = 'src/features/analyzer/suppression/waivers.ts'
 const WAIVER_SOURCE_REASON =
   'Not a credential: the value is the pragma marker string the inline-waiver pass looks for in comments, defined by this repository and issued by no provider, so there is nothing to rotate. The AN-3 vocabulary widening (bare `token`) made it match a credential-shaped name.'
 
+const AN20_BASELINE = 'src/features/analyzer/rules/crlfParity.lf-baseline.json'
+const AN20_BASELINE_REASON =
+  'AN-20 CRLF parity baseline: a generated golden capture of analyzer evidence over the AN-14 fixture corpus, so it copies the fixture credentials verbatim into its evidence quotes, including the private-key header and the connection string with host db.internal.invalid. Both literals are synthetic test data and are already allowlisted at their fixture sources, so there is nothing to rotate.'
+
 /** Measured with `scanFile` per fixture: one entry per pair the corpus actually produces. */
 export const ALLOWLIST: readonly { key: string; reason: string }[] = [
   { key: `${WAIVER_SOURCE}|bugpilot/secret/credential-assignment`, reason: WAIVER_SOURCE_REASON },
@@ -89,6 +93,8 @@ export const ALLOWLIST: readonly { key: string; reason: string }[] = [
   { key: `${AN14_HYPHENATED}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
   { key: `${AN5_BARE_YAML}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
   { key: `${AN5_BARE_CONF}|bugpilot/secret/credential-assignment`, reason: AN14_FIXTURE_REASON },
+  { key: `${AN20_BASELINE}|bugpilot/secret/private-key-block`, reason: AN20_BASELINE_REASON },
+  { key: `${AN20_BASELINE}|bugpilot/secret/connection-string`, reason: AN20_BASELINE_REASON },
 ]
 
 export function trackedFiles(cwd: string = process.cwd()): string[] {
