@@ -282,6 +282,11 @@ export function updateBug(
     ...(existing.diagnosis === undefined
       ? {}
       : { diagnosis: existing.diagnosis }),
+    // AN-2: this rebuild is the third whitelist on the edit path; a user editing a report must
+    // not lose the links it was filed from. Copied so the saved report owns its own array.
+    ...(existing.originFingerprints === undefined
+      ? {}
+      : { originFingerprints: [...existing.originFingerprints] }),
   }
 }
 

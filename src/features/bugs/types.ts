@@ -51,6 +51,12 @@ export interface Bug extends BugDraft {
   createdAt: string
   updatedAt: string
   diagnosis?: SavedDiagnosis
+  /**
+   * AN-2: the analyzer fingerprints this report was filed from, so a later scan can say the
+   * finding is already filed. Derived, never user input, so it is absent from `BugDraft` and
+   * `FIELD_LIMITS`. Optional and additive: a report filed before this field reads as `[]`.
+   */
+  originFingerprints?: string[]
 }
 
 export type BugField = keyof BugDraft

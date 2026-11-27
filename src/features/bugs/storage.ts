@@ -9,6 +9,7 @@ import {
   type Severity,
 } from './types'
 import { validateBugDraft, validateSavedDiagnosis } from './validation'
+import { parseOriginFingerprints } from './originFingerprints'
 import { createSampleBugs } from './samples'
 import { resolvePersistentStorage } from '../privacy/storageCore'
 
@@ -115,12 +116,19 @@ function parseStoredBug(value: unknown): Bug | null {
     ? validateSavedDiagnosis(value.diagnosis)
     : null
 
+  // AN-2: named explicitly, like `diagnosis`. This function rebuilds each report from a field
+  // whitelist, so a top-level field that is not listed here is silently dropped on every reload.
+  const originFingerprints = Object.hasOwn(value, 'originFingerprints')
+    ? parseOriginFingerprints(value.originFingerprints)
+    : null
+
   return {
     ...draft,
     id: value.id,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
     ...(diagnosis?.ok ? { diagnosis: diagnosis.diagnosis } : {}),
+    ...(originFingerprints !== null ? { originFingerprints } : {}),
   }
 }
 

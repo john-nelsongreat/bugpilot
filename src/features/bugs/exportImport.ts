@@ -7,6 +7,7 @@ import {
   type Severity,
 } from './types'
 import { validateBugDraft, validateSavedDiagnosis } from './validation'
+import { parseOriginFingerprints } from './originFingerprints'
 import {
   BUGS_STORAGE_KEY,
   saveBugs,
@@ -125,6 +126,16 @@ function toExportedBug(bug: Bug): Bug {
     }
   }
 
+  // AN-2: this normaliser is the same class of whitelist as `parseStoredBug`, so the field is
+  // named here too or a report loses its links whenever it moves between machines.
+  const originFingerprints =
+    bug.originFingerprints === undefined
+      ? null
+      : parseOriginFingerprints(bug.originFingerprints)
+  if (originFingerprints !== null) {
+    exported.originFingerprints = originFingerprints
+  }
+
   return exported
 }
 
@@ -221,6 +232,12 @@ function parseImportedBug(
     }
   }
 
+  // AN-2: unlike the diagnosis, a malformed link list does not reject the report. The links are
+  // derived and never typed by the user, so a bad list is dropped exactly as a missing one reads.
+  const originFingerprints = Object.hasOwn(value, 'originFingerprints')
+    ? parseOriginFingerprints(value.originFingerprints)
+    : null
+
   return {
     bug: toExportedBug({
       ...draft,
@@ -228,6 +245,7 @@ function parseImportedBug(
       createdAt: value.createdAt,
       updatedAt: value.updatedAt,
       ...(diagnosis?.ok ? { diagnosis: diagnosis.diagnosis } : {}),
+      ...(originFingerprints !== null ? { originFingerprints } : {}),
     }),
   }
 }

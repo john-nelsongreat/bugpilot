@@ -1,5 +1,6 @@
-import type { Severity } from '../../bugs/types'
+import type { Bug, Severity } from '../../bugs/types'
 import { MAX_FINDINGS_STORED } from '../archive/limits'
+import { correlateFindings, type CorrelationView } from '../correlation/view'
 import type { ArchiveEntry, ArchiveSkippedEntry } from '../archive/guard'
 import type { AnalyzerFinding, AnalyzerFindingsTruncation, AnalyzerPartialInfo, AnalyzerReport, AnalyzerSummary, AnalyzerTier, FileCoverage } from '../types'
 import type { FileAnalysis } from './engine'
@@ -90,13 +91,21 @@ export interface ReportBuildInput {
   extraLimitations?: readonly string[]
   /** Set when the reader stopped early and kept what it had. */
   partial?: AnalyzerPartialInfo | null
+  /**
+   * AN-2: the saved reports used for the derived correlation view. Omitted leaves the report
+   * exactly as before — the view never mutates a finding or a report and storage is untouched.
+   */
+  bugs?: readonly Bug[]
 }
 
-export function buildReport(input: ReportBuildInput): AnalyzerReport {
+/** The report plus the optional AN-2 correlation view; still assignable to `AnalyzerReport`. */
+export type CorrelatedReport = AnalyzerReport & { correlation?: CorrelationView }
+
+export function buildReport(input: ReportBuildInput): CorrelatedReport {
   const sorted = sortReportFindings(input.analyses.flatMap((analysis) => analysis.findings))
   const summary = summarizeFindings(sorted)
   const { findings, truncation } = capStoredFindings(sorted)
-  return {
+  const report: CorrelatedReport = {
     schemaVersion: 1,
     generatedAt: input.generatedAt.toISOString(),
     includeSnippets: true,
@@ -118,6 +127,10 @@ export function buildReport(input: ReportBuildInput): AnalyzerReport {
     ],
     ...(truncation ? { truncated: truncation } : {}),
   }
+  if (input.bugs !== undefined) {
+    report.correlation = correlateFindings(findings, input.bugs)
+  }
+  return report
 }
 
 export const SEVERITY_DISPLAY_ORDER = SEVERITY_ORDER
