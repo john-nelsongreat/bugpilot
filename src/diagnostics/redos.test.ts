@@ -1029,3 +1029,241 @@ describe('the analyzer domain is registered structurally — source-text shape, 
     ).toBeGreaterThan(0)
   })
 })
+
+/**
+ * F-241-1 — the trailing-punctuation stripper (`generic.ts:471`, `match[0].replace(/[.,;:!?]{1,16}$/, '')`).
+ *
+ * The structural predicate above cannot guard this literal: `[.,;:!?]+$` is a run with no required successor
+ * (`firstCharSetAfter` returns nothing for `$`), so `structuralFindings` reads 0 findings for the unbounded
+ * pre-change text exactly as it does for the shipped bound. The predicate is blind here by construction, so for
+ * this literal only a source-text pin can go red on a regression — the situation `isBoundedJwtSource` exists for.
+ *
+ * The cost the bound removed was measured on the analyzer's own input path (implementation evidence
+ * `f2411-evidence.md`): 470 -> 1,921 -> 7,590 ms over 12k -> 24k -> 48k characters (slope 2.03 / 1.98 per
+ * doubling), and still running at 180 s on a 2,097,152-character failing run when the child was killed.
+ */
+function isBoundedTrailingPunctuationStripper(source: string): boolean {
+  const sealed = source.match(/\[[.,;:!?]+\]\{\d+,\d+\}\$/g) ?? []
+  const unbounded = source.match(/\[[.,;:!?]+\](?:\{\d+,\}|[*+])|\.(?:[*+])\$/g) ?? []
+  return unbounded.length === 0 && sealed.length === 1
+}
+
+const PUNCT_STRIPPER = SHAPE_LITERALS.find(
+  (literal) => literal.file === 'src/features/analyzer/rules/generic.ts' && literal.source.includes('[.,;:!?]'),
+)
+
+/**
+ * F-241-3 — the analyzer domain's own long-input arm.
+ *
+ * `MAX_ERROR_TEXT_LENGTH` above is the diagnostics domain's ceiling: `engine.ts:16` sets it and refuses longer
+ * pastes, so every payload above probes input a rule scan really receives. Analyzer rules are bounded by the
+ * archive instead: `maxSingleFileUncompressedBytes` (`archive/limits.ts:50`) is 2,097,152 bytes and `makeRuleFile`
+ * (`rules/context.ts:49-57`) copies `entry.text` with no per-line truncation — 104x the paste ceiling. Nothing
+ * here reuses `PAYLOADS`, `SHAPES` or `MAX_ERROR_TEXT_LENGTH`: the guards and the four floors the arms above pin
+ * must not move with this addition.
+ */
+const ANALYZER_INPUT_CEILING = 2_097_152
+const ANALYZER_INPUT_MID = ANALYZER_INPUT_CEILING / 2
+
+/**
+ * Stated safety factor over the audited `< 50 ms` rows (`f241-exempt-full.log`), never a bare equality: the same
+ * literals moved 2-4x between runs on the 2-vCPU box they were measured on, so an exact ceiling would be a
+ * promise another machine can break.
+ */
+const ANALYZER_SAFETY_FACTOR = 6
+
+/**
+ * F-241-1's adversarial shape: a run of the stripped class ending on a NON-class character, so every start
+ * position inside the run walks the rest of it and fails. The matching shape (`a!` + `.`x n) is linear by
+ * construction and cannot test the bound — the audit measured it at 11 ms at the ceiling while this shape was
+ * killed at 180 s on the pre-change literal.
+ */
+function failingPunctuationRun(length: number): string {
+  return '.'.repeat(length - 1) + 'x'
+}
+
+/** As shipped at `generic.ts:471`; the value the deterministic pins below hold. */
+const TRAILING_PUNCTUATION_BOUND = 16
+
+/**
+ * Min-of-N per arm, both arms interleaved inside the same attempt loop so a scheduler hiccup lands on both —
+ * the same arrangement `growthLadder` uses, applied to the one pair this domain can afford to time.
+ */
+function interleavedReplaceGrowth(
+  regexp: RegExp,
+  shortText: string,
+  longText: string,
+  reps = 3,
+): { readonly shortMs: number; readonly longMs: number } {
+  let shortMs = Number.POSITIVE_INFINITY
+  let longMs = Number.POSITIVE_INFINITY
+  for (let attempt = 0; attempt < reps; attempt += 1) {
+    regexp.lastIndex = 0
+    let started = performance.now()
+    shortText.replace(regexp, '')
+    let elapsed = performance.now() - started
+    if (elapsed < shortMs) shortMs = elapsed
+    regexp.lastIndex = 0
+    started = performance.now()
+    longText.replace(regexp, '')
+    elapsed = performance.now() - started
+    if (elapsed < longMs) longMs = elapsed
+  }
+  return { shortMs, longMs }
+}
+
+function bestOf(run: () => void, reps = 3): number {
+  let best = Number.POSITIVE_INFINITY
+  for (let attempt = 0; attempt < reps; attempt += 1) {
+    const started = performance.now()
+    run()
+    const elapsed = performance.now() - started
+    if (elapsed < best) best = elapsed
+  }
+  return best
+}
+
+describe('the trailing-punctuation stripper is bounded — the structural predicate cannot see it', () => {
+  const PRE_CHANGE_PUNCT_STRIPPER = '[.,;:!?]+$'
+
+  it('P1 accepts the shipped tree and records why this pin exists', () => {
+    expect(PUNCT_STRIPPER, 'generic.ts no longer carries the trailing-punctuation stripper literal').toBeDefined()
+    expect(PUNCT_STRIPPER?.source ?? '', 'the shipped bound moved — re-justify it, do not widen it silently').toContain(
+      `{1,${TRAILING_PUNCTUATION_BOUND}}`,
+    )
+    expect(
+      isBoundedTrailingPunctuationStripper(PUNCT_STRIPPER?.source ?? ''),
+      'the shipped stripper is not read as bounded — a per-start re-walk is back',
+    ).toBe(true)
+    // WHY this pin exists, recorded so nobody deletes it as "redundant with the structural gate": the predicate
+    // reads 0 findings for the unbounded pre-change text as well, because neither run has a required successor.
+    expect(structuralFindings(PUNCT_STRIPPER?.source ?? '', PUNCT_STRIPPER?.flags ?? '')).toEqual([])
+    expect(structuralFindings(PRE_CHANGE_PUNCT_STRIPPER, '')).toEqual([])
+  })
+
+  it('P2 refuses the pre-change text', () => {
+    expect(
+      isBoundedTrailingPunctuationStripper(PRE_CHANGE_PUNCT_STRIPPER),
+      'the pin accepts the unbounded pre-change text — it cannot discriminate',
+    ).toBe(false)
+  })
+
+  it('P3 anti-vacuity: a different legal bound is accepted, and the near-miss is refused', () => {
+    expect(
+      isBoundedTrailingPunctuationStripper('[.,;:!?]{1,8}$'),
+      'a legal alternative bound was refused — the pin is keyed to the shipped number instead of to boundedness',
+    ).toBe(true)
+    expect(
+      isBoundedTrailingPunctuationStripper('[.,;:!?]{1,}$'),
+      'the open-ended {1,} near-miss was accepted — the pin cannot go red on an unbounded tail',
+    ).toBe(false)
+  })
+
+  it('P4 the registered counts did not move', () => {
+    expect(
+      SHAPE_LIFTS.map((lift) => `${lift.path} ${lift.lifted.length}`),
+      'a registered analyzer lift count moved: a literal appeared or disappeared without this gate being updated',
+    ).toEqual(['src/features/analyzer/rules/secrets.ts 18', 'src/features/analyzer/rules/generic.ts 16'])
+    expect(
+      GATE_TARGETS.filter((target) => target.path.startsWith('src/features/analyzer/')).map((target) => target.path),
+      'an analyzer file joined the timed domain — its payloads would time a path the analyzer rules never receive',
+    ).toEqual([])
+  })
+})
+
+describe('the analyzer domain at its real input ceiling (F-241-3)', () => {
+  it(
+    'the bounded stripper strips exactly the bound and finishes the 2 MiB failing run',
+    { timeout: 120_000 },
+    () => {
+      expect(PUNCT_STRIPPER, 'generic.ts no longer carries the trailing-punctuation stripper').toBeDefined()
+      const stripper = compile(PUNCT_STRIPPER!)
+      const failing = failingPunctuationRun(ANALYZER_INPUT_CEILING)
+
+      // Deterministic, so these carry under `CI=true`: a failing run has no match and comes back untouched, and a
+      // matching 30-character tail loses exactly the bound — never more.
+      expect(failing.replace(stripper, '')).toBe(failing)
+      expect(('a' + '.'.repeat(30)).replace(stripper, '')).toBe('a' + '.'.repeat(30 - TRAILING_PUNCTUATION_BOUND))
+
+      const midText = failingPunctuationRun(ANALYZER_INPUT_MID)
+      const growth = interleavedReplaceGrowth(stripper, midText, failing)
+      const floor = calibrate()
+      console.log(
+        `analyzer ceiling: stripper ${PUNCT_STRIPPER!.token} ${growth.shortMs.toFixed(2)} ms at ${ANALYZER_INPUT_MID} and ` +
+          `${growth.longMs.toFixed(2)} ms at ${ANALYZER_INPUT_CEILING} chars (timing floor ${floor.text}; pre-change ` +
+          'literal: >180000 ms, child killed at cap)',
+      )
+      if (!TIMING_ENFORCED) {
+        console.log('analyzer ceiling: elapsed time not asserted under CI — the deterministic pins above carry the verdict')
+        return
+      }
+      if (growth.shortMs < floor.ms) {
+        // A bound of 16 makes each start's work constant, and an end-anchored bounded run is answered from the
+        // trailing character inward, so the warm arm sits at clock resolution: there is no growth left to measure.
+        // Reported, never asserted — the strip pin above and the rule-level 2 MiB pin carry the bound instead.
+        console.log(
+          `analyzer ceiling: ${growth.shortMs.toFixed(3)} ms is under the ${floor.text} timing floor — growth reported, not asserted`,
+        )
+        return
+      }
+      expect(
+        growth.longMs / growth.shortMs,
+        `the bounded stripper grew ${(growth.longMs / growth.shortMs).toFixed(2)}x across the doubling to the 2 MiB ` +
+          'ceiling — a bound of 16 makes the failing run linear (each start reads at most 16 characters), so a ' +
+          'ratio near quadratic means the bound is gone',
+      ).toBeLessThanOrEqual(RATIO_MAX)
+    },
+  )
+
+  it(
+    'the four audited-safe analyzer literals stay under the stated factor at the ceiling',
+    { timeout: 120_000 },
+    () => {
+      const arms: ReadonlyArray<{ readonly name: string; readonly file: string; readonly needle: string; readonly text: string }> = [
+        { name: 'db-url', file: 'src/features/analyzer/rules/secrets.ts', needle: 'mongodb', text: 'mongodb://a'.repeat(Math.floor(ANALYZER_INPUT_CEILING / 11)) },
+        { name: 'non-alnum separator', file: 'src/features/analyzer/rules/secrets.ts', needle: '[^A-Za-z0-9]+', text: '!'.repeat(ANALYZER_INPUT_CEILING) },
+        { name: 'js-catch', file: 'src/features/analyzer/rules/generic.ts', needle: 'catch', text: 'catch(a'.repeat(Math.floor(ANALYZER_INPUT_CEILING / 7)) },
+        { name: 'punct-end matching', file: 'src/features/analyzer/rules/generic.ts', needle: '[.,;:!?]', text: 'a!' + '.'.repeat(ANALYZER_INPUT_CEILING - 2) },
+      ]
+      const missing = arms.filter(
+        (arm) => !SHAPE_LITERALS.some((literal) => literal.file === arm.file && literal.source.includes(arm.needle)),
+      )
+      expect(
+        missing.map((arm) => `${arm.name} (${arm.file})`),
+        'an audited-safe analyzer literal is no longer in the registered file — the baseline rows would time nothing',
+      ).toEqual([])
+      const rows = arms.map((arm) => {
+        const literal = SHAPE_LITERALS.find(
+          (candidate) => candidate.file === arm.file && candidate.source.includes(arm.needle),
+        )!
+        const regexp = compile(literal)
+        // The stripper carries no `g` (a single trailing-run match is the whole job), so its arm is the production
+        // `replace`; the other three carry `g` and are timed over a full `matchAll` scan.
+        const global = regexp.flags.includes('g')
+        const run = global
+          ? () => {
+              regexp.lastIndex = 0
+              for (const match of arm.text.matchAll(regexp)) void match
+            }
+          : () => {
+              regexp.lastIndex = 0
+              arm.text.replace(regexp, '')
+            }
+        return { name: arm.name, token: literal.token, ms: bestOf(run) }
+      })
+      for (const row of rows) {
+        console.log(`analyzer baseline: ${row.name} ${row.ms.toFixed(2)} ms on ${ANALYZER_INPUT_CEILING} chars (audited < 50 ms; stated factor ${ANALYZER_SAFETY_FACTOR})`)
+      }
+      if (!TIMING_ENFORCED) {
+        console.log('analyzer baseline: elapsed time not asserted under CI — these rows are reported, not judged')
+        return
+      }
+      const overBudget = rows.filter((row) => row.ms > 50 * ANALYZER_SAFETY_FACTOR).map((row) => `${row.name} ${row.ms.toFixed(1)} ms`)
+      expect(
+        overBudget,
+        `an audited-safe analyzer literal took more than ${50 * ANALYZER_SAFETY_FACTOR} ms at the 2 MiB ceiling — ` +
+          'the measured-safe set moved, so its exemptions need re-measuring before they are trusted again',
+      ).toEqual([])
+    },
+  )
+})

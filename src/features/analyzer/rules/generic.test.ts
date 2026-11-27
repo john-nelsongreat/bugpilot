@@ -199,6 +199,50 @@ describe('generic rule: http URL', () => {
     const text = Array.from({ length: 12 }, (_, i) => `const u${i} = "http://api${i}.acme-tools.dev/x"`).join('\n')
     expect(hits(id, 'src/urls.js', text)).toHaveLength(10)
   })
+
+  it('strips a sentence delimiter, an ellipsis and an interrobang before parsing the host', () => {
+    // Captured from the pre-change rule at 21e3c88 and must not move: the strip happens before httpHostname() and
+    // before the range end is computed, so a token ending in 1-3 class characters reports the URL without them.
+    const cases: ReadonlyArray<{ name: string; text: string; start: number; end: number }> = [
+      { name: 'ending .', text: "fetch('http://api.acme-tools.dev/data.')\n", start: 8, end: 38 },
+      { name: 'ending ...', text: "fetch('http://api.acme-tools.dev/data...')\n", start: 8, end: 38 },
+      { name: 'ending ?!', text: "fetch('http://api.acme-tools.dev/data?!')\n", start: 8, end: 38 },
+      { name: 'ending ,', text: 'see http://api.acme-tools.dev/data, then more\n', start: 5, end: 35 },
+      { name: 'no trailing punctuation', text: "fetch('http://api.acme-tools.dev/data')\n", start: 8, end: 38 },
+    ]
+    for (const testCase of cases) {
+      const found = hits(id, 'src/app.js', testCase.text)
+      expect(found, testCase.name).toHaveLength(1)
+      expect(found[0].range.startLine, testCase.name).toBe(1)
+      expect(found[0].range.startColumn, testCase.name).toBe(testCase.start)
+      expect(found[0].range.endColumn, testCase.name).toBe(testCase.end)
+      expect(found[0].evidence[0].quote, testCase.name).toBe('http://api.acme-tools.dev/data')
+    }
+  })
+
+  it('keeps class characters past the 16-character bound (the disclosed change from the fix)', () => {
+    // Pre-change the whole 30-dot tail was stripped (end column 30, quote without dots). The bound strips at most
+    // 16, so the stripper keeps the excess 14 in `raw`: the hostname is unchanged because the dots sit in the path, and the
+    // range end and quote are longer by exactly 14. This is the honest cost of the bound, pinned rather than hidden.
+    const [hit] = hits(id, 'src/app.js', 'http://delta.acme-tools.dev/x' + '.'.repeat(30) + '\n')
+    expect(hit.range.endColumn).toBe(44)
+    expect(hit.evidence[0].quote).toBe('http://delta.acme-tools.dev/x' + '.'.repeat(14))
+  })
+
+  it('finishes a 2 MiB failing punctuation run (the analyzer input ceiling)', { timeout: 60_000 }, () => {
+    // F-241-3: analyzer rules see up to maxSingleFileUncompressedBytes (2,097,152 B) per file, 104x the diagnostics
+    // paste ceiling. The pre-change stripper was still running at 180 s on this exact shape when its child was
+    // killed; completion inside this test's timeout is the bound. Observed on this box: ~30 ms for the whole rule.
+    const ceiling = 2_097_152
+    const text = 'http://' + '.'.repeat(ceiling - 8) + 'x'
+    expect(text).toHaveLength(ceiling)
+    const started = performance.now()
+    const found = hits(id, 'src/app.js', text)
+    const ms = performance.now() - started
+    expect(found).toHaveLength(1)
+    expect(found[0].range.endColumn).toBe(ceiling + 1)
+    console.log(`generic rule: 2 MiB failing-run file scanned in ${ms.toFixed(1)} ms, ${found.length} hit`)
+  })
 })
 
 describe('generic rule: mixed line endings', () => {

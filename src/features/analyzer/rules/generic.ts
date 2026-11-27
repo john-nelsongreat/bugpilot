@@ -468,7 +468,9 @@ const insecureHttpRule: AnalyzerRule = {
     HTTP_URL.lastIndex = 0
     for (const match of file.text.matchAll(HTTP_URL)) {
       if (hits.length >= MAX_HTTP_HITS) break
-      const raw = match[0].replace(/[.,;:!?]+$/, '')
+      // Bounded {1,16} (F-241-1): the unbounded `+$` was over the 180 s cap on a 2 MiB failing run (470 -> 7,590 ms over
+      // 12k -> 48k chars); the bounded replace costs 2.2 ms cold at 2 MiB and 0.02-0.05 ms at 12k-48k warm.
+      const raw = match[0].replace(/[.,;:!?]{1,16}$/, '')
       const hostname = httpHostname(raw)
       if (isLocalOrDocumentationHost(hostname)) continue
       const index = match.index ?? 0
