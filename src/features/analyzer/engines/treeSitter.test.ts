@@ -331,3 +331,78 @@ describe('loadGrammar grammar-load ceiling', () => {
   )
 })
 
+
+/**
+ * The registration route the browser bundle takes is the one above: `assets.ts` evaluates 19
+ * static `?url` imports, and `engineWorker.ts:2` imports it before the first file, so a browser
+ * worker registers the emitted asset paths. The cases above register filesystem paths instead
+ * (the Node CLI route) because `Parser.init` reads the core with `fs` in this process, while the
+ * Vite paths name assets only a browser can fetch — which left AN-7's ceiling timer untested on
+ * the route the browser actually uses.
+ *
+ * These cases re-import the real `./assets` registration on a fresh module instance, so the URL
+ * under test is the one Vite emits, and replace only the WebAssembly loader (`Parser` and
+ * `Language` from `web-tree-sitter`) with an in-process fake — the module seam, no network and no
+ * real download. The grammar fetch above it stays the production `fetchWasmCapped` call, answered
+ * only by a stubbed `fetch`.
+ */
+describe('loadGrammar grammar-load ceiling on the Vite ?url registration route', () => {
+  it(
+    'arms the ceiling for the URL the browser registration supplies',
+    async () => {
+      // Detects: (a) the ceiling block (treeSitter.ts:195-198) removed or made to reject with
+      // another error — the load would then resolve with the fake language when the fetch is
+      // released; (b) a load path that stops consuming the one-shot registration and rebuilds a
+      // local path — `loadedUrls`/`fetchedUrls` would no longer equal the registered URL.
+      vi.resetModules()
+      vi.doMock('web-tree-sitter', () => ({
+        Parser: { init: async () => undefined },
+        Language: { load: async () => ({ fake: 'language' }) },
+        Query: class {},
+      }))
+      try {
+        const assets = await import('./assets')
+        const treeSitter = await import('./treeSitter')
+        const registered = assets.GRAMMAR_URLS.bash
+        // Provenance: the browser registration is served from the app root and names the emitted
+        // asset, and it is not the filesystem path the Node route registers.
+        expect(registered.startsWith('/')).toBe(true)
+        expect(registered.endsWith('.wasm')).toBe(true)
+        expect(registered).not.toBe(
+          resolve(process.cwd(), 'node_modules/tree-sitter-wasm/out/bash/tree-sitter-bash.wasm'),
+        )
+
+        const gate = defer<unknown>()
+        const fetchedUrls: string[] = []
+        vi.stubGlobal(
+          'fetch',
+          vi.fn((url: unknown) => {
+            fetchedUrls.push(String(url))
+            return gate.promise
+          }),
+        )
+        // Released well after the ceiling, so an arm without the timer resolves instead of
+        // rejecting — a mechanism red at ~250 ms, not a harness timeout.
+        const release = setTimeout(() => gate.resolve(bufferedResponse(MINIMAL_WASM)), 250)
+        const loadedUrls: string[] = []
+        const outcome = await treeSitter
+          .loadGrammar('bash', MAX_GRAMMAR_BYTES, null, (url) => loadedUrls.push(url), undefined, CEILING_MS)
+          .then(
+            () => null,
+            (error: unknown) => error,
+          )
+        clearTimeout(release)
+        expect(outcome).toBeInstanceOf(treeSitter.GrammarLoadCeilingError)
+        expect((outcome as { grammar: string }).grammar).toBe('bash')
+        expect(loadedUrls).toEqual([registered])
+        expect(fetchedUrls).toEqual([registered])
+        gate.resolve(bufferedResponse(MINIMAL_WASM))
+        await new Promise((done) => setTimeout(done, 10))
+      } finally {
+        vi.doUnmock('web-tree-sitter')
+        vi.resetModules()
+      }
+    },
+    15_000,
+  )
+})
