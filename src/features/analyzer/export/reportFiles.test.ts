@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Severity } from '../../bugs/types'
+import { MAX_EXPORT_BYTES } from '../archive/limits'
 import { fingerprintOf } from '../identity/fingerprint'
 import type { IgnoreRecord } from '../ignores/store'
 import type { AnalyzerFinding, AnalyzerReport } from '../types'
 import {
+  buildReportJson,
   buildReportMarkdown,
+  downloadReportJson,
+  downloadReportMarkdown,
   renderReportMarkdown,
   renderReportSarif,
   reportFileStem,
@@ -588,3 +592,246 @@ function sectionsOf(markdown: string): { live: string; ignored: string } {
     ignored: markdown.slice(at, markdown.indexOf('## Coverage')),
   }
 }
+
+// AN-9 (P-3): the outbound export byte budget. The fixtures below are built programmatically so no
+// multi-megabyte report is committed; the measured cost of one rich markdown finding in this shape
+// is ~753 B (an9-measure.log), so 200 findings overflow a small injected budget without touching
+// the 20 MiB default.
+function bigReport(count: number): AnalyzerReport {
+  const template = REPORT.findings[0]
+  const findings: AnalyzerFinding[] = Array.from({ length: count }, (_, index) => ({
+    ...template,
+    id: `f-big-${String(index).padStart(6, '0')}`,
+    fingerprint: (index + 1).toString(16).padStart(64, '0'),
+    file: `src/file-${index % 4}.ts`,
+    range: { startLine: index + 1, startColumn: 1, endLine: index + 1, endColumn: 8 },
+    evidence: [{ source: 'code snippet', label: `Line ${index + 1}`, quote: '<<<<<<< HEAD', lineNumber: index + 1 }],
+    message: `Merge conflict marker left in file-${index % 4} at entry ${index}.`,
+  }))
+  return {
+    ...REPORT,
+    session: { archiveBytes: 5000, fileCount: 4, analysedCount: 4, skippedCount: 0, skipped: [] },
+    summary: {
+      findings: count,
+      bySeverity: { Low: 0, Medium: 0, High: count, Critical: 0 },
+      byTier: { syntax: 0, pattern: count, 'type-or-dataflow': 0 },
+    },
+    findings,
+    coverage: Array.from({ length: 4 }, (_, index) => ({
+      file: `src/file-${index}.ts`,
+      status: 'analysed' as const,
+      language: 'typescript' as const,
+      languageSource: 'extension' as const,
+      languageLabel: 'TypeScript',
+      encoding: 'utf-8' as const,
+      bytes: 1000,
+      findings: Math.ceil(count / 4),
+      tiers: REPORT.coverage[0].tiers,
+      skipReason: null,
+      notes: [],
+    })),
+  }
+}
+
+function blockCount(text: string): number {
+  return text.split('\n#### ').length - 1
+}
+
+function noteCounts(text: string): { rendered: number; notRendered: number } {
+  const match = text.match(
+    /(\d[\d,]*) finding\(s\) are included and (\d[\d,]*) matched finding\(s\) are not in this file/,
+  )
+  if (!match) throw new Error('truncation note missing')
+  return { rendered: Number(match[1].replaceAll(',', '')), notRendered: Number(match[2].replaceAll(',', '')) }
+}
+
+describe('export byte budget (P-3)', () => {
+  const COUNT = 200
+  const BIG = bigReport(COUNT)
+
+  it('stays byte-identical below the budget at the default, an explicit budget and an unlimited one', () => {
+    const atDefault = renderReportMarkdown(MIXED_REPORT)
+    expect(renderReportMarkdown(MIXED_REPORT, undefined, MAX_EXPORT_BYTES)).toBe(atDefault)
+    expect(renderReportMarkdown(MIXED_REPORT, undefined, Number.MAX_SAFE_INTEGER)).toBe(atDefault)
+    expect(buildReportJson(MIXED_REPORT, true, undefined, Number.MAX_SAFE_INTEGER).text).toBe(
+      JSON.stringify(reportForExport(MIXED_REPORT, true), null, 2),
+    )
+    expect(renderReportSarif(MIXED_REPORT, undefined, Number.MAX_SAFE_INTEGER)).toBe(renderReportSarif(MIXED_REPORT))
+  })
+
+  it('bounds the markdown on a finding boundary, keeps the honesty tail, and notes the budget once', () => {
+    const budget = 8000
+    const text = renderReportMarkdown(BIG, undefined, budget)
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(budget)
+    expect(text.split('EXPORT BOUND REACHED').length - 1).toBe(1)
+    const counts = noteCounts(text)
+    expect(counts.rendered).toBe(blockCount(text))
+    expect(counts.rendered + counts.notRendered).toBe(COUNT)
+    expect(counts.rendered).toBeLessThan(COUNT)
+    expect(text).toContain(`${budget.toLocaleString('en-US')}-byte budget`)
+    expect(text).toContain('## Coverage')
+    expect(text).toContain('## Limitations')
+    expect(text).toContain('| src/file-0.ts | analysed |')
+    expect(text).toContain('This is a static analysis.')
+    // Every block that made it in is complete, not cut mid-block: each carries its own rule line.
+    for (const block of text.split('\n#### ').slice(1)) {
+      expect(block).toContain('- Finding id: ')
+    }
+    expect(text.indexOf('## Coverage')).toBeGreaterThan(text.lastIndexOf('\n#### '))
+  })
+
+  it('bounds the JSON, keeps it parseable, and records exportTruncation beside findings', () => {
+    const budget = 8000
+    const text = buildReportJson(BIG, true, undefined, budget).text
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(budget)
+    const parsed = JSON.parse(text) as {
+      findings: { id: string }[]
+      exportTruncation: {
+        format: string
+        budgetBytes: number
+        findingsRendered: number
+        findingsNotRendered: number
+        note: string
+      }
+    }
+    expect(parsed.exportTruncation.format).toBe('json')
+    expect(parsed.exportTruncation.budgetBytes).toBe(budget)
+    expect(parsed.exportTruncation.findingsRendered).toBe(parsed.findings.length)
+    expect(parsed.exportTruncation.findingsNotRendered).toBe(COUNT - parsed.findings.length)
+    expect(parsed.exportTruncation.note).toContain('json export')
+    expect(parsed.findings.map((finding) => finding.id)).toEqual(
+      BIG.findings.slice(0, parsed.findings.length).map((finding) => finding.id),
+    )
+  })
+
+  it('bounds the SARIF results and announces the budget in an invocation notification', () => {
+    const budget = 8000
+    const text = renderReportSarif(BIG, undefined, budget)
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(budget)
+    const parsed = JSON.parse(text) as {
+      runs: {
+        tool: { driver: { rules: { id: string }[] } }
+        results: { ruleIndex: number; ruleId: string }[]
+        invocations?: { toolExecutionNotifications: { message: { text: string } }[] }[]
+      }[]
+    }
+    const run = parsed.runs[0]
+    expect(run.results.length).toBeGreaterThan(0)
+    expect(run.results.length).toBeLessThan(COUNT)
+    const notification = run.invocations?.[0].toolExecutionNotifications[0].message.text
+    expect(notification).toContain(`This sarif export reached its ${budget.toLocaleString('en-US')}-byte budget`)
+    expect(notification).toContain(`${COUNT - run.results.length} matched finding(s) are not in this file`)
+    // The rule table stays complete so a kept result's ruleIndex still resolves.
+    for (const result of run.results) {
+      expect(run.tool.driver.rules[result.ruleIndex].id).toBe(result.ruleId)
+    }
+  })
+
+  it('keeps the hit-cap note and the byte-budget note distinguishable in one file', () => {
+    const capped: AnalyzerReport = {
+      ...BIG,
+      truncated: {
+        stored: COUNT,
+        suppressed: 5000,
+        perRule: { 'bugpilot/generic/merge-conflict-markers': 5000 },
+      },
+    }
+    const text = renderReportMarkdown(capped, undefined, 8000)
+    expect(text).toContain('TRUNCATED FINDINGS LIST')
+    expect(text).toContain('EXPORT BOUND REACHED')
+    expect(text.split('TRUNCATED FINDINGS LIST').length - 1).toBe(1)
+    expect(text.split('EXPORT BOUND REACHED').length - 1).toBe(1)
+  })
+
+  it('never mutates the report while rendering bounded output', () => {
+    const before = JSON.stringify(BIG)
+    renderReportMarkdown(BIG, undefined, 8000)
+    buildReportJson(BIG, true, undefined, 8000)
+    renderReportSarif(BIG, undefined, 8000)
+    expect(JSON.stringify(BIG)).toBe(before)
+  })
+
+  it('counts ignored findings and their marker lines against the budget', () => {
+    const report = bigReport(12)
+    const ignores = new Map<string, IgnoreRecord>(
+      report.findings.slice(0, 2).map((finding) => [
+        finding.fingerprint,
+        {
+          ruleId: finding.ruleId,
+          language: 'typescript',
+          projectId: null,
+          reason: 'Waived for the budget test.',
+          at: '2026-02-05T05:06:07.000Z',
+        },
+      ]),
+    )
+
+    // Without the map the whole report fits a budget equal to its own size, with no note.
+    const plain = renderReportMarkdown(report)
+    const plainBudget = Buffer.byteLength(plain, 'utf8')
+    const plainAtBudget = renderReportMarkdown(report, undefined, plainBudget)
+    expect(plainAtBudget.split('EXPORT BOUND REACHED').length - 1).toBe(0)
+    expect(blockCount(plainAtBudget)).toBe(12)
+
+    // With two findings waived, two blocks move under the ignored heading and each gains two marker
+    // lines, so the identical budget stops and the note counts what did not fit.
+    const waived = renderReportMarkdown(report, ignores, plainBudget)
+    expect(Buffer.byteLength(waived, 'utf8')).toBeLessThanOrEqual(plainBudget)
+    expect(waived.split('EXPORT BOUND REACHED').length - 1).toBe(1)
+    const counts = noteCounts(waived)
+    expect(counts.rendered).toBe(blockCount(waived))
+    expect(counts.rendered).toBeLessThan(12)
+    expect(counts.rendered + counts.notRendered).toBe(12)
+
+    // At the ignored render's own size the section is kept and the ignored blocks are counted in it.
+    const fullWaived = renderReportMarkdown(report, ignores, Number.MAX_SAFE_INTEGER)
+    const fullBudget = Buffer.byteLength(fullWaived, 'utf8')
+    const kept = renderReportMarkdown(report, ignores, fullBudget)
+    expect(kept.split('EXPORT BOUND REACHED').length - 1).toBe(0)
+    expect(blockCount(kept)).toBe(12)
+    expect(kept).toContain('## Ignored findings')
+    expect(kept).toContain('- Ignored: Waived for the budget test.')
+  })
+
+  it('routes both downloads through the bounded builders, with no second stringify', () => {
+    const blobs: string[] = []
+    class FakeBlob {
+      constructor(parts: BlobPart[]) {
+        blobs.push(String(parts[0]))
+      }
+    }
+    const anchor = document.createElement('a')
+    vi.spyOn(anchor, 'click').mockImplementation(() => undefined)
+    vi.spyOn(document, 'createElement').mockReturnValue(anchor)
+    vi.stubGlobal('Blob', FakeBlob)
+    const originalCreate = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
+    const originalRevoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
+    const createObjectURL = vi.fn(() => 'blob:bugpilot-test')
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true })
+    // The downloader revokes 60 s later; fake timers keep that callback out of the run.
+    vi.useFakeTimers()
+
+    try {
+      downloadReportJson(BIG, true)
+      downloadReportMarkdown(BIG, true)
+
+      expect(blobs).toHaveLength(2)
+      expect(blobs[0]).toBe(buildReportJson(BIG, true).text)
+      expect(blobs[1]).toBe(buildReportMarkdown(BIG, true).text)
+      expect(Buffer.byteLength(blobs[0], 'utf8')).toBeLessThanOrEqual(MAX_EXPORT_BYTES)
+      expect(Buffer.byteLength(blobs[1], 'utf8')).toBeLessThanOrEqual(MAX_EXPORT_BYTES)
+      expect(JSON.parse(blobs[0])).toBeTruthy()
+      expect(createObjectURL).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+      if (originalCreate) Object.defineProperty(URL, 'createObjectURL', originalCreate)
+      if (originalRevoke) Object.defineProperty(URL, 'revokeObjectURL', originalRevoke)
+      else Reflect.deleteProperty(URL, 'revokeObjectURL')
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
+  })
+})

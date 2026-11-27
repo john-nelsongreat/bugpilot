@@ -1,9 +1,15 @@
 import { applyPatch, createTwoFilesPatch, parsePatch, reversePatch } from 'diff'
 import { strToU8, zipSync } from 'fflate'
 import type { ArchiveEntry } from '../archive/guard'
+import { MAX_EXPORT_BYTES } from '../archive/limits'
 import { isNotebookDerivedName } from '../archive/notebook'
 import { verifyFixCandidates, type VerifyFixesDeps } from '../analysis/verifyFixes'
-import { reportForExport, renderReportMarkdown } from '../export/reportFiles'
+import {
+  fitJsonExport,
+  reportForExport,
+  renderReportMarkdown,
+  type ExportTruncation,
+} from '../export/reportFiles'
 import { applyEdits } from '../fixes/text'
 import type { FixCandidate } from '../fixes/types'
 import { escapeMarkdown, isPatchSafePath, sanitizeForDisplay } from '../sanitize/display'
@@ -170,31 +176,65 @@ function includedFixesSection(applied: readonly AppliedChange[]): string {
   return lines.join('\n')
 }
 
-function buildCleanReportMarkdown(report: AnalyzerReport, applied: readonly AppliedChange[]): string {
-  const base = renderReportMarkdown(reportForExport(report, false))
+const utf8Encoder = new TextEncoder()
+
+function utf8Bytes(text: string): number {
+  return utf8Encoder.encode(text).length
+}
+
+/**
+ * The clean markdown reuses the report renderer, but the fixes section is spliced into the output
+ * after rendering, so its bytes are reserved from the budget first: the finished file, findings
+ * plus section, stays within `MAX_EXPORT_BYTES`, and the report-side note counts the report's
+ * findings only. Below the budget the splice is byte-for-byte what it always was.
+ */
+export function buildCleanReportMarkdown(
+  report: AnalyzerReport,
+  applied: readonly AppliedChange[],
+  budgetBytes: number = MAX_EXPORT_BYTES,
+): string {
   const section = includedFixesSection(applied)
+  const sectionBytes = utf8Bytes(section)
+  const base = renderReportMarkdown(
+    reportForExport(report, false),
+    undefined,
+    Math.max(0, budgetBytes - sectionBytes),
+    budgetBytes,
+  )
   const marker = '## Coverage'
   const index = base.indexOf(marker)
   return index === -1 ? `${base}\n${section}` : `${base.slice(0, index)}${section}${base.slice(index)}`
 }
 
-function buildCleanReportJson(report: AnalyzerReport, applied: readonly AppliedChange[]): string {
+export function buildCleanReportJson(
+  report: AnalyzerReport,
+  applied: readonly AppliedChange[],
+  budgetBytes: number = MAX_EXPORT_BYTES,
+): string {
   const prepared = reportForExport(report, false)
-  const payload = {
-    ...prepared,
-    includedFixes: applied.map((change) => ({
-      findingId: change.findingId,
-      ruleId: change.ruleId,
-      file: change.file,
-      lineRange: { start: change.startLine, end: change.endLine },
-      riskClass: change.riskClass,
-      description: change.description,
-      behaviourChange: change.behaviourChange,
-      warnings: change.warnings,
-    })),
-    includedFixesNote: CREDENTIAL_NOTE,
-  }
-  return `${JSON.stringify(payload, null, 2)}\n`
+  const decorate = (kept: number, truncation: ExportTruncation | null): string =>
+    `${JSON.stringify(
+      {
+        ...prepared,
+        findings: prepared.findings.slice(0, kept),
+        includedFixes: applied.map((change) => ({
+          findingId: change.findingId,
+          ruleId: change.ruleId,
+          file: change.file,
+          lineRange: { start: change.startLine, end: change.endLine },
+          riskClass: change.riskClass,
+          description: change.description,
+          behaviourChange: change.behaviourChange,
+          warnings: change.warnings,
+        })),
+        includedFixesNote: CREDENTIAL_NOTE,
+        ...(truncation ? { exportTruncation: truncation } : {}),
+      },
+      null,
+      2,
+    )}\n`
+  const { kept, truncation } = fitJsonExport(prepared.findings.length, budgetBytes, 'json', decorate)
+  return decorate(kept, truncation)
 }
 
 /**

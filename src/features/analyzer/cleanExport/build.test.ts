@@ -3,9 +3,16 @@ import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it, vi } from 'vitest'
 import type { AnalyzerClient } from '../analysis/analyzerClient'
 import type { ArchiveEntry } from '../archive/guard'
+import { MAX_EXPORT_BYTES } from '../archive/limits'
 import type { FixCandidate } from '../fixes/types'
 import type { AnalyzerFinding, AnalyzerReport, FileCoverage } from '../types'
-import { buildCleanExport, type CleanExportSelections } from './build'
+import {
+  buildCleanExport,
+  buildCleanReportJson,
+  buildCleanReportMarkdown,
+  type AppliedChange,
+  type CleanExportSelections,
+} from './build'
 
 const FAKE_SECRET = ['Q7m', 'Zb4', 'Nw9', 'Rt2', 'Vc6'].join('')
 
@@ -426,5 +433,97 @@ describe('clean export paths', () => {
     const zipEntries = unzipSync(result.files.find((entry) => entry.name === 'clean.zip')?.bytes ?? new Uint8Array())
     expect(Object.keys(zipEntries).sort()).toEqual(['MANIFEST.md', file].sort())
     expect(strFromU8(zipEntries['MANIFEST.md'])).toContain('- src/\\[click\\]\\(x\\)\\*.js (fixed)')
+  })
+})
+
+// AN-9 (P-3): the clean export is not exempt. Its report part is budgeted after the fixes section
+// is reserved (markdown splice) or with the fixes block already in the document (JSON append), so
+// the finished file — not just the report it wraps — stays within the budget.
+const APPLIED: AppliedChange[] = [
+  {
+    findingId: APP_FINDING.id,
+    ruleId: APP_FINDING.ruleId,
+    file: 'src/app.js',
+    startLine: 1,
+    endLine: 1,
+    riskClass: 'needs-review',
+    description: 'Read the API key from an environment variable.',
+    behaviourChange: true,
+    warnings: ['Rotate this credential.'],
+  },
+  {
+    findingId: JSON_FINDING.id,
+    ruleId: JSON_FINDING.ruleId,
+    file: 'src/config.json',
+    startLine: 3,
+    endLine: 3,
+    riskClass: 'safe',
+    description: 'Remove the trailing comma.',
+    behaviourChange: false,
+    warnings: [],
+  },
+]
+
+function manyFindings(count: number): AnalyzerReport {
+  return {
+    ...report(),
+    session: { archiveBytes: 5000, fileCount: 1, analysedCount: 1, skippedCount: 0, skipped: [] },
+    summary: {
+      findings: count,
+      bySeverity: { Low: 0, Medium: count, High: 0, Critical: 0 },
+      byTier: { syntax: 0, pattern: count, 'type-or-dataflow': 0 },
+    },
+    findings: Array.from({ length: count }, (_, index) =>
+      finding({
+        id: `f-many-${String(index).padStart(6, '0')}`,
+        file: 'src/app.js',
+        ruleId: 'bugpilot/test/many',
+        severity: 'Medium',
+        message: `Repeated finding number ${index} for the export budget test.`,
+      }),
+    ),
+    coverage: [coverage('src/app.js', 'javascript')],
+  }
+}
+
+describe('clean export split report byte budget (P-3)', () => {
+  it('splices Included fixes into a bounded markdown report', () => {
+    const budget = 8000
+    const text = buildCleanReportMarkdown(manyFindings(200), APPLIED, budget)
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(budget)
+    expect(text.split('EXPORT BOUND REACHED').length - 1).toBe(1)
+    expect(text).toContain(`${budget.toLocaleString('en-US')}-byte budget`)
+    expect(text).toContain('## Included fixes')
+    expect(text).toContain('## Coverage')
+    expect(text).toContain('## Limitations')
+    expect(text.indexOf('## Included fixes')).toBeLessThan(text.indexOf('## Coverage'))
+  })
+
+  it('appends Included fixes to a bounded, parseable JSON report', () => {
+    const budget = 8000
+    const text = buildCleanReportJson(manyFindings(200), APPLIED, budget)
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(budget)
+    expect(text.endsWith('\n')).toBe(true)
+    const parsed = JSON.parse(text) as {
+      findings: unknown[]
+      includedFixes: unknown[]
+      includedFixesNote: string
+      exportTruncation: { findingsRendered: number; findingsNotRendered: number; note: string }
+    }
+    expect(parsed.includedFixes).toHaveLength(2)
+    expect(parsed.includedFixesNote).toContain('Credential values are never reproduced')
+    expect(parsed.exportTruncation.findingsRendered).toBe(parsed.findings.length)
+    expect(parsed.exportTruncation.findingsNotRendered).toBe(200 - parsed.findings.length)
+    expect(parsed.exportTruncation.note).toContain('json export')
+  })
+
+  it('defaults to MAX_EXPORT_BYTES, so the un-parameterised call cannot bypass the budget', () => {
+    const small = manyFindings(5)
+    expect(buildCleanReportMarkdown(small, APPLIED)).toBe(buildCleanReportMarkdown(small, APPLIED, MAX_EXPORT_BYTES))
+    expect(buildCleanReportJson(small, APPLIED)).toBe(buildCleanReportJson(small, APPLIED, MAX_EXPORT_BYTES))
+    expect(buildCleanReportMarkdown(small, APPLIED)).not.toContain('EXPORT BOUND REACHED')
+    expect(buildCleanReportJson(small, APPLIED)).not.toContain('exportTruncation')
   })
 })

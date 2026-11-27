@@ -98,6 +98,16 @@ export const MAX_FINDINGS_STORED = 200_000
  */
 export const MAX_MANIFEST_SET_ASIDE = 200
 
+/**
+ * How many bytes one exported report file may reach (P-3). Bounds the file the browser is handed,
+ * not the report in memory or in storage: the renderers stop on a finding boundary and state the
+ * budget, the counts and the format in a note once per file. At the measured ~1,450 B per rich
+ * finding this is ~14,400 findings, where an unbounded 200,000-finding report renders to ~290 MB.
+ * This is an outbound export ceiling; `engines/protocol.ts` `maxDownloadBytes` bounds inbound
+ * binaries and is a different constant on purpose (F-AN9-3).
+ */
+export const MAX_EXPORT_BYTES = 20 * 1024 * 1024
+
 /** `navigator.deviceMemory` at or below this many GiB means the tab shares a small machine. */
 const SMALL_DEVICE_MEMORY_GIB = 2
 
