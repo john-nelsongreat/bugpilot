@@ -20,9 +20,11 @@ import { timingFloorMs, timingFloorReport } from '../test/timingFloor'
  * printed beside the verdict, and the timing runs in node because jsdom would put the measurement inside the thing
  * it is measuring.
  *
- * The domain is the three files whose patterns only ever see text that already passed the `MAX_ERROR_TEXT_LENGTH`
- * refusal, and whose rule tables match one trimmed line of it: `engine.ts` plus `rules/neutral.ts` and
- * `rules/javascript.ts`. The analyzer domain is deliberately NOT-COVERED — `src/features/analyzer/rules/secrets.ts`
+ * The domain is the four files whose patterns only ever see text that already passed the `MAX_ERROR_TEXT_LENGTH`
+ * refusal, and whose rule tables match one trimmed line of it: `engine.ts` plus `rules/neutral.ts`,
+ * `rules/javascript.ts` and `rules/python.ts` (AN-23: a python-tagged rule runs against every paste because the
+ * language table is a tag filter, and the same `object of type .+` shape measured r 3.77 / 3.89 per doubling at the
+ * `diagnose()` boundary, `an23-g1-pre-fix.log`). The analyzer domain is deliberately NOT-COVERED — `src/features/analyzer/rules/secrets.ts`
  * (15 literals) and `src/features/analyzer/engines/astQueries.ts` (40 `pattern:` values that are strings compiled at
  * their own call site, of which this lift sees 2) take input bounded by archive byte limits rather than by the
  * error-text ceiling, so these log-shaped payloads would measure shapes the shipped code can never receive. Covering
@@ -43,6 +45,7 @@ const GATE_TARGETS: ReadonlyArray<{ readonly path: string; readonly literals: nu
   { path: ENGINE_SOURCE_PATH, literals: 40 },
   { path: 'src/diagnostics/rules/neutral.ts', literals: 24 },
   { path: 'src/diagnostics/rules/javascript.ts', literals: 83 },
+  { path: 'src/diagnostics/rules/python.ts', literals: 36 },
 ]
 
 /** `engine.ts:16` sets this and `:307` refuses anything longer, so it is the real input ceiling. */
@@ -147,12 +150,26 @@ function isJavaScriptFrameShaped(literal: LiftedLiteral): boolean {
  * shipped code can never reach. The dotted segment-length variant (`ab.ab.…`) was measured too and hits the same
  * class, but it is left out: two added shapes took this file from 26.6 s to 58.1 s, and the one shape below is what
  * the pre-fix control refuses.
+ *
+ * The fifth shape is AN-23's: `object of type index ` repeated. This set contained neither trigger, so a file added
+ * to `GATE_TARGETS` could be timed against every shape here and never exercise its quadratic path — with this
+ * shape the unbounded python atoms re-walk the line from every trigger offset (r 3.77 / 3.89 and 3.96 / 3.93 per
+ * doubling at the `diagnose()` boundary, `an23-g1-pre-fix.log`), and the coverage proof is this shape going red on
+ * them.
  */
+const repeatedTriggerRun = (length: number): string => {
+  const unit = 'object of type index '
+  const text = unit.repeat(Math.ceil(length / unit.length)).slice(0, length)
+  if (text.length !== length) throw new Error(`repeated-trigger run made ${text.length} chars, wanted ${length}`)
+  return text
+}
+
 const PAYLOADS: ReadonlyArray<{ readonly name: string; readonly text: string }> = [
   { name: 'unbroken letter run', text: '"' + 'A'.repeat(19998) + ' ' },
   { name: 'path-shaped run with one dot', text: 'at ' + 'p'.repeat(19994) + '.js' },
   { name: 'digit and colon run', text: 'x:'.repeat(5000) + ' ' + '9'.repeat(9998) + ':' },
   { name: 'multi-dot identifier run', text: 'a.'.repeat(10000) },
+  { name: 'repeated type-error and index triggers', text: repeatedTriggerRun(MAX_ERROR_TEXT_LENGTH) },
 ]
 
 for (const payload of PAYLOADS) {
@@ -172,6 +189,7 @@ const SHAPES: ReadonlyArray<{ readonly name: string; readonly build: (length: nu
   { name: 'path-shaped run with one dot', build: (length) => 'at ' + 'p'.repeat(length - 6) + '.js' },
   { name: 'digit and colon run', build: (length) => 'x:'.repeat(length / 4) + ' ' + '9'.repeat(length / 2 - 2) + ':' },
   { name: 'multi-dot identifier run', build: (length) => 'a.'.repeat(Math.floor(length / 2)) + (length % 2 === 1 ? 'a' : '') },
+  { name: 'repeated type-error and index triggers', build: repeatedTriggerRun },
 ]
 
 // The ceiling holds for everything the ladder builds at either arm, not only for the four hand-written payloads.
@@ -316,7 +334,7 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
   })
 
   it('times every lifted pattern against the adversarial payloads', () => {
-    expect(PAYLOADS).toHaveLength(4)
+    expect(PAYLOADS).toHaveLength(5)
     const timings = LITERALS.map((literal) => {
       const run = worstPayloadRun(compile(literal))
       return { file: literal.file, token: literal.token, ms: run.ms, payload: run.payload }
