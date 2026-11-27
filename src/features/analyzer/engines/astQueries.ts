@@ -280,14 +280,18 @@ export const AST_RULES: readonly AstRuleDefinition[] = [
     query: '(compound_statement [(return_statement) (break_statement) (continue_statement) (goto_statement)] (_) @after)',
     require: ['after'],
     anchor: 'after',
-    rejectAnchorTypes: COMMENT_TYPES,
+    // A label after a jump is reachable whenever any goto targets it, which a block-local query
+    // cannot disprove, and an empty statement is unreachable but harmless: both are noise.
+    rejectAnchorTypes: [...COMMENT_TYPES, 'labeled_statement'],
+    checks: [{ capture: 'after', pattern: '^\\s*;', when: 'mustNot' }],
   }),
   define(UNREACHABLE, {
     grammar: 'cpp',
     query: '(compound_statement [(return_statement) (break_statement) (continue_statement) (goto_statement) (throw_statement)] (_) @after)',
     require: ['after'],
     anchor: 'after',
-    rejectAnchorTypes: COMMENT_TYPES,
+    rejectAnchorTypes: [...COMMENT_TYPES, 'labeled_statement'],
+    checks: [{ capture: 'after', pattern: '^\\s*;', when: 'mustNot' }],
   }),
   define(UNREACHABLE, {
     grammar: 'c_sharp',
@@ -301,7 +305,8 @@ export const AST_RULES: readonly AstRuleDefinition[] = [
     query: '(statement_list [(return_statement) (break_statement) (continue_statement) (goto_statement) (fallthrough_statement)] (_) @after)',
     require: ['after'],
     anchor: 'after',
-    rejectAnchorTypes: COMMENT_TYPES,
+    rejectAnchorTypes: [...COMMENT_TYPES, 'labeled_statement'],
+    checks: [{ capture: 'after', pattern: '^\\s*;', when: 'mustNot' }],
   }),
   define(UNREACHABLE, {
     grammar: 'php',
