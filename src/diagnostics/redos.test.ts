@@ -29,6 +29,13 @@ import { timingFloorMs, timingFloorReport } from '../test/timingFloor'
  * their own call site, of which this lift sees 2) take input bounded by archive byte limits rather than by the
  * error-text ceiling, so these log-shaped payloads would measure shapes the shipped code can never receive. Covering
  * them means payloads measured from the analyzer's own input path, not longer versions of these.
+ *
+ * AMENDED 2026-11-27 (F-24-1): the analyzer domain is now covered — structurally. Two analyzer rules were measured
+ * quadratic on the analyzer's own input path (AN-24: `secrets.ts` JWT_TOKEN 2 805.7 ms and `generic.ts`
+ * GO_EMPTY_ERROR_CHECK 3 594.6 ms at 48,000 chars, against a 1 500 ms per-file budget that is only checked between
+ * rules), so both files are registered in `SHAPE_TARGETS` below and judged by the same shape rule, never by a payload.
+ * Timing coverage for the analyzer path still requires payloads measured from that path and is NOT provided here;
+ * what is provided is that an unbounded re-walk in either registered file turns this gate red.
  */
 
 /** The one file whose bounded pattern the two javascript stack-frame pins are about. */
@@ -46,6 +53,18 @@ const GATE_TARGETS: ReadonlyArray<{ readonly path: string; readonly literals: nu
   { path: 'src/diagnostics/rules/neutral.ts', literals: 24 },
   { path: 'src/diagnostics/rules/javascript.ts', literals: 83 },
   { path: 'src/diagnostics/rules/python.ts', literals: 36 },
+]
+
+/**
+ * The analyzer domain, registered STRUCTURALLY only (2026-11-27, F-24-1 — see the amendment above). These files are
+ * read by the shipped `REGEX_LITERAL` lift exactly like `GATE_TARGETS`, and counted for the same reason: a literal
+ * appearing or disappearing changes the total and reds the gate. They are never fed a payload and never timed.
+ * `literals`: `secrets.ts` 18, `generic.ts` 16 — counted with the lift itself
+ * (`node -e "…liftRegexLiterals(readFileSync(…))…"`, reproduced in the F-24-1 evidence; not a re-typed grep).
+ */
+const SHAPE_TARGETS: ReadonlyArray<{ readonly path: string; readonly literals: number }> = [
+  { path: 'src/features/analyzer/rules/secrets.ts', literals: 18 },
+  { path: 'src/features/analyzer/rules/generic.ts', literals: 16 },
 ]
 
 /** `engine.ts:16` sets this and `:307` refuses anything longer, so it is the real input ceiling. */
@@ -160,6 +179,17 @@ const LIFTS = GATE_TARGETS.map((target) => ({
 }))
 
 const LITERALS: readonly SourcedLiteral[] = LIFTS.flatMap((lift) => lift.lifted)
+
+/** The analyzer files, lifted and counted the same way. Never timed, never given a payload. */
+const SHAPE_LIFTS = SHAPE_TARGETS.map((target) => ({
+  path: target.path,
+  expected: target.literals,
+  lifted: liftRegexLiterals(readFileSync(resolve(process.cwd(), target.path), 'utf8')).map(
+    (literal): SourcedLiteral => ({ ...literal, file: target.path }),
+  ),
+}))
+
+const SHAPE_LITERALS: readonly SourcedLiteral[] = SHAPE_LIFTS.flatMap((lift) => lift.lifted)
 
 /**
  * Sought by path, not by index: reordering `GATE_TARGETS` must not be able to re-point the two stack-frame pins.
@@ -912,5 +942,90 @@ describe('the diagnostics ReDoS gate also judges pattern shape, never elapsed ti
       structuralFindings(npm?.source ?? '', npm?.flags ?? ''),
       'the shipped NPM_SCRIPT_LINE is still structurally refused — the A4 bound is not doing its job',
     ).toEqual([])
+  })
+})
+
+/**
+ * The generic shape rule cannot see the JWT re-walk: each `[A-Za-z0-9_-]{8,}` run is required to be followed by `\.`,
+ * which that class cannot match, and the third run ends at a zero-width `\b` (so `firstCharSetAfter` returns
+ * undefined). The shape is quadratic in practice all the same — a `-eyJ` at every word boundary re-walks the whole
+ * remainder for a `.` that never arrives, measured at 2 805.7 ms on 48,000 chars in AN-24 — so this literal's guard is
+ * its explicit bound rather than the predicate. "Bounded" = all three quantifiers carry an upper limit.
+ */
+function isBoundedJwtSource(source: string): boolean {
+  const sealedRuns = source.match(/\[A-Za-z0-9_-\]\{\d+,\d+\}/g) ?? []
+  const openRuns = source.match(/\[A-Za-z0-9_-\]\{\d+,\}/g) ?? []
+  return openRuns.length === 0 && sealedRuns.length === 3
+}
+
+/** The exact pre-change sources (git object 8d1efc3), written down so these arms do not depend on history. */
+const PRE_CHANGE_JWT_SOURCE = '\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b'
+const PRE_CHANGE_GO_SOURCE = '\\bif\\s+[^{\\n]*\\berr\\b[^{\\n]*!=\\s*nil\\s*\\{\\s*\\}'
+
+const JWT_SHAPE_LITERAL = SHAPE_LITERALS.find((literal) => literal.source.includes('eyJ'))
+const GO_SHAPE_LITERAL = SHAPE_LITERALS.find((literal) => literal.source.includes('[^{\\n]'))
+
+describe('the analyzer domain is registered structurally — source-text shape, never timing', () => {
+  it('S1 counts: the shipped lift reads the pinned literal total from each registered file', () => {
+    const drift = SHAPE_LIFTS.filter((lift) => lift.lifted.length !== lift.expected).map(
+      (lift) => `${lift.path} lifted ${lift.lifted.length}, pinned ${lift.expected}`,
+    )
+    expect(
+      drift,
+      'an analyzer per-file lift count moved: a literal appeared or disappeared without this gate being updated in the ' +
+        'same commit — the pin is the measurement itself, so there is no slack to absorb it',
+    ).toEqual([])
+  })
+
+  it('S2 accepts the shipped tree (post-change text in both files) and pins the exact bounds', () => {
+    console.log(
+      `analyzer shape gate: ${SHAPE_LITERALS.length} lifted literals; jwt bounded=${isBoundedJwtSource(JWT_SHAPE_LITERAL?.source ?? '')}; ` +
+        `go findings=${structuralFindings(GO_SHAPE_LITERAL?.source ?? '', GO_SHAPE_LITERAL?.flags ?? '').length}`,
+    )
+    expect(JWT_SHAPE_LITERAL, 'secrets.ts no longer carries the `eyJ` JWT literal').toBeDefined()
+    expect(GO_SHAPE_LITERAL, 'generic.ts no longer carries the `[^{\\n]` Go empty-error literal').toBeDefined()
+    expect(
+      isBoundedJwtSource(JWT_SHAPE_LITERAL?.source ?? ''),
+      'the JWT segment bound is gone — every `-eyJ` start re-walks the rest of the file for a `.` that never comes',
+    ).toBe(true)
+    expect(JWT_SHAPE_LITERAL?.source ?? '', 'the shipped JWT segment bound moved').toContain('{8,8192}')
+    expect(GO_SHAPE_LITERAL?.source ?? '', 'the shipped `\\s+` bound moved').toContain('\\s{1,64}')
+    expect(GO_SHAPE_LITERAL?.source ?? '', 'the shipped first `[^{\\n]*` bound moved').toContain('[^{\\n]{0,2048}')
+    const uncompilable = SHAPE_LITERALS.filter((literal) => !compiles(literal)).map((literal) => `${literal.file} ${literal.token}`)
+    expect(uncompilable, 'a lifted analyzer token is not a real regex literal — the instrument is wrong').toEqual([])
+    const refused = SHAPE_LITERALS.map((literal) => ({ literal, findings: structuralFindings(literal.source, literal.flags) })).filter(
+      (entry) => entry.findings.length > 0,
+    )
+    expect(
+      refused.map((entry) => `${entry.literal.file} ${entry.literal.token}`),
+      'a registered analyzer literal carries an unbounded class overlapping its required successor — bound it to {1,N} ' +
+        'or (where the predicate cannot see it, as with JWT_TOKEN) give it an explicit segment bound',
+    ).toEqual([])
+  })
+
+  it('S3 refuses the pre-change text of both files (the same detectors S2 accepts must be able to go red)', () => {
+    expect(
+      isBoundedJwtSource(PRE_CHANGE_JWT_SOURCE),
+      'the JWT bound detector accepts the unbounded pre-change text — the bound pin cannot discriminate',
+    ).toBe(false)
+    expect(
+      structuralFindings(PRE_CHANGE_GO_SOURCE, 'g').length,
+      'the shape rule accepts the pre-change Go literal — the shipped-accept arm could be green for the wrong reason',
+    ).toBeGreaterThan(0)
+  })
+
+  it('S4 anti-vacuity: a different legal JWT bound is accepted, and the near-miss `\\s+` is refused', () => {
+    // Not pinned to one number: any upper bound on the three runs is legitimate, so a 4096 rewrite must pass.
+    expect(
+      isBoundedJwtSource(PRE_CHANGE_JWT_SOURCE.replaceAll('{8,}', '{8,4096}')),
+      'a legal alternative JWT bound was refused — the guard is pinned to 8192, not to "bounded"',
+    ).toBe(true)
+    // And the Go detector must go red on the one run a partial fix could leave unbounded.
+    const nearMiss = (GO_SHAPE_LITERAL?.source ?? '').replace('\\s{1,64}', '\\s+')
+    expect(nearMiss, 'the near-miss fixture did not change the shipped source').not.toBe(GO_SHAPE_LITERAL?.source ?? '')
+    expect(
+      structuralFindings(nearMiss, GO_SHAPE_LITERAL?.flags ?? '').length,
+      'the one run left unbounded (`\\s+`) was accepted — the Go detector cannot go red on a near-miss',
+    ).toBeGreaterThan(0)
   })
 })

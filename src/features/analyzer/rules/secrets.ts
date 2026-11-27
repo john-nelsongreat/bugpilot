@@ -51,7 +51,7 @@ const AWS_ACCESS_KEY = /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16
 const GITHUB_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{50,255})\b/g
 const SLACK_TOKEN = /\bxox[abposr]-[A-Za-z0-9-]{10,250}\b/g
 const STRIPE_LIVE_KEY = /\b(?:sk|rk)_live_[A-Za-z0-9]{20,250}\b/g
-const JWT_TOKEN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
+const JWT_TOKEN = /\beyJ[A-Za-z0-9_-]{8,8192}\.[A-Za-z0-9_-]{8,8192}\.[A-Za-z0-9_-]{8,8192}\b/g
 const PRIVATE_KEY_HEADER = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED |PGP )?PRIVATE KEY-----/g
 const CONNECTION_STRING =
   /\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|redis|rediss|amqp|amqps|mssql):\/\/([^\s:/@]+):([^\s@/]{3,})@([^\s"'<>)]+)/gi

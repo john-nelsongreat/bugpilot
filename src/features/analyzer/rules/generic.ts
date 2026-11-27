@@ -58,7 +58,7 @@ const C_LIKE_EMPTY_CATCH_LANGUAGES: readonly SourceLanguage[] = [
 ]
 
 const C_LIKE_EMPTY_CATCH = /\bcatch\s*(?:\([^()\n]*\))?\s*\{\s*\}/g
-const GO_EMPTY_ERROR_CHECK = /\bif\s+[^{\n]*\berr\b[^{\n]*!=\s*nil\s*\{\s*\}/g
+const GO_EMPTY_ERROR_CHECK = /\bif\s{1,64}[^{\n]{0,2048}\berr\b[^{\n]{0,2048}!=\s*nil\s*\{\s*\}/g
 
 function evidenceFor(file: RuleFile, lineIndex: number, quote?: string): DiagnosticEvidence[] {
   return [lineEvidence(file, lineIndex, quote)]
