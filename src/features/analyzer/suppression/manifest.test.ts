@@ -10,6 +10,15 @@ import { timingFloorMs, timingFloorReport } from '../../../test/timingFloor'
 import { IGNORE_MANIFEST_NAME, matchIgnoreManifest, parseIgnoreManifest } from './manifest'
 
 /**
+ * The growth-ratio arm is a wall-clock measurement (min-of-5 per arm, interleaved). On a shared CI runner a
+ * preempted sample can take the ratio's verdict as easily as it can take the pattern's, so the ratio is enforced
+ * only where it is timed — the same split `pythonScanCost.test.ts` and `scanCostBound.test.ts` already make. Under
+ * `CI=true` the ratio arm is skipped entirely after the deterministic structural pins, which are what carry the CI
+ * verdict there (and skipping it also keeps the process from calibrating the clock at all on CI).
+ */
+const TIMING_ENFORCED = process.env.CI !== 'true'
+
+/**
  * #72a: the archive's own ignore list. The unit cases below prove the syntax subset; the session cases
  * prove the one property that matters — a file the list sets aside still reports its credential, because
  * the sensitive pass ran before any set-aside was decided.
@@ -301,6 +310,14 @@ describe('the archive ignore manifest', () => {
     expect(doubled.patterns[0]?.invalid).toBe(true)
     expect(doubled.invalidCount).toBe(1)
     expect(matchIgnoreManifest('a/x.py', doubled).ignored).toBe(false)
+
+    if (!TIMING_ENFORCED) {
+      // CI carries the verdict on the structural refusal above; the growth ratio below is a wall-clock measurement
+      // and is not asserted where the clock is shared. Returning here also skips the calibration, so a starved CI
+      // thread cannot fail this file by refusing to calibrate a clock it would not have used.
+      console.log('manifest ratio gate: growth not asserted under CI — the structural **/**/ refusal carries the verdict')
+      return
+    }
 
     // Growth, not wall clock. The same parsed manifest is matched against a path of `SEGMENTS` segments and one of
     // twice that, the two arms interleaved inside a single loop so a starved stretch lands on both of them and the

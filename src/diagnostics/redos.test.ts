@@ -64,6 +64,16 @@ const BUDGET_MS = 500
  */
 const LENGTH_HALF = MAX_ERROR_TEXT_LENGTH / 2
 
+/**
+ * The clone control is quadratic by construction, so it separates from the cap even at a quarter of the offender's legal
+ * pair. The full 20,000-character `2L` arm ran 131 s on a 2-vCPU box — past vitest's 60 s per-test ceiling, which is a
+ * wall-clock CI verdict no `process.env` flag removes — so the control is timed at 2,500 / 5,000 characters, where it
+ * still measured ratio ~4.0 (well over `RATIO_MAX`) and finishes in ~10 s. Shorter payload, same discrimination: the
+ * §C remedy for a timed test inside a factor of two of the timeout.
+ */
+const CLONE_LENGTH_HALF = 2_500
+const CLONE_LENGTH_LONG = 5_000
+
 /** Samples per arm, the min rather than the mean: a starved sample inflates the one arm it landed on and fakes growth. */
 const RATIO_ATTEMPTS = 5
 
@@ -75,9 +85,34 @@ const RATIO_ATTEMPTS = 5
  * so a quiet machine may admit shorter arms while a coarse clock refuses them — and a failed calibration throws
  * rather than silently timing nothing.
  */
-const RATIO_FLOOR_MS = timingFloorMs()
-const RATIO_FLOOR = timingFloorReport()
-const RATIO_FLOOR_TEXT = `${RATIO_FLOOR_MS.toFixed(3)} ms`
+let calibration:
+  | { readonly ms: number; readonly report: ReturnType<typeof timingFloorReport>; readonly text: string }
+  | undefined
+
+/**
+ * Calibrated lazily and once. The calibration measures this machine's clock and throwing on a failed calibration is
+ * correct where a ratio is going to be enforced on it — but under `CI=true` no ratio is enforced, so this must not run
+ * at module load: a starved CI thread refusing to certify a clock it never reads would red the file for a measurement
+ * it did not take. Every timed assertion below calls `calibrate()` itself; the deterministic ones never do.
+ */
+function calibrate(): { readonly ms: number; readonly report: ReturnType<typeof timingFloorReport>; readonly text: string } {
+  if (calibration === undefined) {
+    const ms = timingFloorMs()
+    calibration = { ms, report: timingFloorReport(), text: `${ms.toFixed(3)} ms` }
+  }
+  return calibration
+}
+
+/**
+ * The ratio arms are wall-clock measurements (min-of-N per arm, interleaved). On a shared CI runner a preempted sample
+ * can take a ratio's verdict as easily as it can take a pattern's — measured, not hypothetical: ten loaded passes on a
+ * 2-vCPU box put one shipped literal at ratio 3.35 against the 3.0 cap while every pass's median stayed at 1.99–2.00, which
+ * is per-arm noise rather than a pattern that grew. So the ratio caps are enforced only where they are timed, the same
+ * split `pythonScanCost.test.ts`, `scanCostBound.test.ts` and `suppression/manifest.test.ts` all make. Under `CI=true`
+ * the shape gate below (Slice 21A) carries the verdict: it judges pattern form, never elapsed time, and goes red on an
+ * unbounded clone deterministically.
+ */
+const TIMING_ENFORCED = process.env.CI !== 'true'
 
 /**
  * Quadratic backtracking quadruples when the input doubles; a bounded window only doubles. 3 is the agreed boundary
@@ -234,7 +269,7 @@ interface ShapeGrowth {
   readonly shortMs: number
   readonly longMs: number
   readonly ratio: number
-  /** False when the `L` arm sits under `RATIO_FLOOR_MS` — the ratio is then a clock artefact, not a measurement. */
+  /** False when the `L` arm sits under the calibrated timing floor — the ratio is then a clock artefact, not a measurement. */
   readonly eligible: boolean
 }
 
@@ -247,10 +282,15 @@ interface ShapeGrowth {
  * `2L` arm would otherwise run from wherever the `L` arm's match stopped, and the ratio would then be measuring a
  * difference in start position instead of a difference in length.
  */
-function growthLadder(regexp: RegExp): ShapeGrowth[] {
+function growthLadder(
+  regexp: RegExp,
+  floorMs: number,
+  shortLength: number = LENGTH_HALF,
+  longLength: number = MAX_ERROR_TEXT_LENGTH,
+): ShapeGrowth[] {
   return SHAPES.map((shape) => {
-    const shortText = shape.build(LENGTH_HALF)
-    const longText = shape.build(MAX_ERROR_TEXT_LENGTH)
+    const shortText = shape.build(shortLength)
+    const longText = shape.build(longLength)
     let shortMs = Number.POSITIVE_INFINITY
     let longMs = Number.POSITIVE_INFINITY
     for (let attempt = 0; attempt < RATIO_ATTEMPTS; attempt += 1) {
@@ -270,7 +310,7 @@ function growthLadder(regexp: RegExp): ShapeGrowth[] {
       shortMs,
       longMs,
       ratio: longMs / shortMs,
-      eligible: shortMs >= RATIO_FLOOR_MS,
+      eligible: shortMs >= floorMs,
     }
   })
 }
@@ -335,6 +375,23 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
 
   it('times every lifted pattern against the adversarial payloads', () => {
     expect(PAYLOADS).toHaveLength(5)
+    // Deterministic builder-drift pin, no timing: a ladder shape must rebuild the exact payload it was derived from, or
+    // the growth verdict below would measure a text this file has no history of. Kept ahead of the CI return so this pin
+    // still carries under `CI=true`.
+    expect(
+      SHAPES.map((shape, index) => shape.build(MAX_ERROR_TEXT_LENGTH) === PAYLOADS[index]?.text),
+      'a ladder shape builder no longer rebuilds the payload it was derived from',
+    ).toEqual(new Array(PAYLOADS.length).fill(true))
+
+    // Everything after this line is a wall-clock measurement and decides nothing under CI (see TIMING_ENFORCED). This is
+    // also the file's most expensive arm — ~32 s here, inside a factor of two of the 60 s per-test ceiling — so it runs
+    // only where it asserts: §4's second remedy for a timed test that close to the timeout.
+    if (!TIMING_ENFORCED) {
+      console.log('redos growth gate: ratio not asserted under CI — the 21A structural gate carries the verdict')
+      return
+    }
+
+    const floor = calibrate()
     const timings = LITERALS.map((literal) => {
       const run = worstPayloadRun(compile(literal))
       return { file: literal.file, token: literal.token, ms: run.ms, payload: run.payload }
@@ -358,18 +415,10 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
         .map((timing) => `${timing.file} ${timing.token} ${timing.ms.toFixed(1)} ms on ${timing.payload}`)
         .join(' | ')}`,
     )
-    // The shapes the ms diagnostic reports on and the shapes the ladder times are pinned equal here: a builder that
-    // drifted from its payload would leave the growth verdict measuring a text this file has no history of, which is
-    // a green that means nothing.
-    expect(
-      SHAPES.map((shape, index) => shape.build(MAX_ERROR_TEXT_LENGTH) === PAYLOADS[index]?.text),
-      'a ladder shape builder no longer rebuilds the payload it was derived from',
-    ).toEqual(new Array(PAYLOADS.length).fill(true))
-
     const ladders = LITERALS.map((literal) => ({
       file: literal.file,
       token: literal.token,
-      growth: growthLadder(compile(literal)),
+      growth: growthLadder(compile(literal), floor.ms),
     }))
     const offenders: string[] = []
     let asserted = 0
@@ -384,13 +433,13 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
       )
     }
     console.log(
-      `redos gate: calibrated timing floor ${RATIO_FLOOR_TEXT} from clock resolution ${RATIO_FLOOR.quantumMs.toFixed(4)} ms ` +
-        `and ${(RATIO_FLOOR.wander * 100).toFixed(1)}% identical-arm wander at ${RATIO_FLOOR.stableCandidateMs} ms`,
+      `redos gate: calibrated timing floor ${floor.text} from clock resolution ${floor.report.quantumMs.toFixed(4)} ms ` +
+        `and ${(floor.report.wander * 100).toFixed(1)}% identical-arm wander at ${floor.report.stableCandidateMs} ms`,
     )
     console.log(
       `redos gate: growth ladder ${RATIO_ATTEMPTS} interleaved attempts per arm at ${LENGTH_HALF} and ` +
         `${MAX_ERROR_TEXT_LENGTH} characters — ${asserted} of ${ladders.length} lifted patterns ratio-asserted, ` +
-        `${ladders.length - asserted} under ${RATIO_FLOOR_TEXT} on the L arm and so not timed at signal`,
+        `${ladders.length - asserted} under ${floor.text} on the L arm and so not timed at signal`,
     )
     const frame = ladders.find((entry) => entry.token === JAVASCRIPT_FRAME?.token)
     const frameLongestShortMs = Math.max(...(frame?.growth.map((growth) => growth.shortMs) ?? [0]))
@@ -399,7 +448,7 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
     expect(
       worstEligibleGrowth(frame?.growth ?? []),
       `the stack-frame literal ${String(JAVASCRIPT_FRAME?.token)} is not in the ratio-asserted set — its largest L ` +
-        `arm measured ${frameLongestShortMs.toFixed(2)} ms against the calibrated ${RATIO_FLOOR_TEXT} floor, so ` +
+        `arm measured ${frameLongestShortMs.toFixed(2)} ms against the calibrated ${floor.text} floor, so ` +
         `the growth verdict would be deciding on nothing the gate was written for`,
     ).toBeDefined()
     expect(
@@ -422,12 +471,27 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
     expect(cloneSource, 'the replace left the shipped source untouched, so the clone is not a clone').not.toBe(shippedSource)
     expect(cloneSource).toContain('+')
     expect(cloneSource).not.toContain('{1,300}')
-    const ladder = growthLadder(new RegExp(cloneSource, String(JAVASCRIPT_FRAME?.flags)))
+
+    // The ratio below is a wall-clock measurement, so like the offender cap it is enforced only where it is timed. Under
+    // `CI=true` the 21A structural gate refuses this same unbounded shape deterministically, and that is what carries
+    // discrimination there — a clone ratio asserted on a loaded runner is another wall-clock CI verdict.
+    if (!TIMING_ENFORCED) {
+      console.log('redos clone control: ratio not asserted under CI — the 21A gate refuses this shape deterministically')
+      return
+    }
+
+    const floor = calibrate()
+    const ladder = growthLadder(
+      new RegExp(cloneSource, String(JAVASCRIPT_FRAME?.flags)),
+      floor.ms,
+      CLONE_LENGTH_HALF,
+      CLONE_LENGTH_LONG,
+    )
     console.log(
       `redos gate: unbounded clone ${cloneSource} — ${ladder
         .map(
           (growth) =>
-            `${growth.shape}: t(L)=${growth.shortMs.toFixed(1)} ms t(2L)=${growth.longMs.toFixed(1)} ms ratio=${growth.ratio.toFixed(2)}`,
+            `${growth.shape}: t(${CLONE_LENGTH_HALF})=${growth.shortMs.toFixed(1)} ms t(${CLONE_LENGTH_LONG})=${growth.longMs.toFixed(1)} ms ratio=${growth.ratio.toFixed(2)}`,
         )
         .join(' | ')}`,
     )
@@ -435,7 +499,7 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
     const longestShortMs = Math.max(...ladder.map((growth) => growth.shortMs))
     expect(
       steepest,
-      `the unbounded clone never measured the calibrated ${RATIO_FLOOR_TEXT} on an L arm (largest ` +
+      `the unbounded clone never measured the calibrated ${floor.text} on an L arm (largest ` +
         `${longestShortMs.toFixed(2)} ms) — a control too fast to time is how a linear pattern hides inside a ` +
         'gate that believes it is quadratic',
     ).toBeDefined()
@@ -524,7 +588,9 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
     ).toEqual([])
 
     const ladderRun = instrument()
-    growthLadder(ladderRun.regexp)
+    // Floor 0: this row reads start offsets, never eligibility, so it must not calibrate a clock — that would make a
+    // deterministic assertion fail on a failed calibration it never uses.
+    growthLadder(ladderRun.regexp, 0)
     expect(ladderRun.starts.length, 'growthLadder does not time both arms of every shape once per attempt').toBe(
       SHAPES.length * RATIO_ATTEMPTS * 2,
     )
@@ -533,6 +599,318 @@ describe('the diagnostics engine keeps its regexes inside a time budget', () => 
       `growthLadder started ${drifted(ladderRun.starts).length} of ${ladderRun.starts.length} arms at ` +
         `${drifted(ladderRun.starts).join(', ')} — the arms of a shape then differ in where they began, which is the ` +
         'one thing a growth ratio may not vary by, since the ratio is taken to be length alone',
+    ).toEqual([])
+  })
+})
+
+// ====================================================================================================================
+// SLICE 21A — shape-only structural gate. Appended after the existing `describe(...)` closes at the end of the file.
+// Judges pattern SHAPE, never elapsed time: deterministic, so it carries the CI verdict after 21B takes the wall clock
+// out of the ratio arms. Lifts nothing new — it walks the same `LITERALS` the timing gate already lifted.
+//
+// The rule (two exemptions stated in code, not assumed):
+//   an unbounded quantifier (`+`, `*`, `{n,}`) over a character class (bracket class, escape class like `\S`, or `.`)
+//   whose character set can also match the first character of the required consuming element that follows it.
+//   Exempt: (1) a `^`-anchored pattern has one start position, so per-start re-walking is linear;
+//           (2) a run with no required consuming successor (end of pattern, `$`, `|`, a lookaround, an optional token)
+//   has nothing to backtrack against.
+// ====================================================================================================================
+
+type CharSet = (ch: string) => boolean
+
+interface StructuralFinding {
+  readonly run: string
+  readonly successor: string
+}
+
+const STRUCTURAL_ANY: CharSet = () => true
+const STRUCTURAL_CLASSES: Readonly<Record<string, CharSet>> = {
+  d: (c) => c >= '0' && c <= '9',
+  D: (c) => !(c >= '0' && c <= '9'),
+  w: (c) => /[A-Za-z0-9_]/.test(c),
+  W: (c) => !/[A-Za-z0-9_]/.test(c),
+  s: (c) => /[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/.test(c),
+  S: (c) => !/[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/.test(c),
+}
+const STRUCTURAL_SINGLE_ESCAPES: Readonly<Record<string, string>> = { n: '\n', r: '\r', t: '\t', f: '\f', v: '\v', 0: '\0' }
+const STRUCTURAL_ALPHABET: readonly string[] = (() => {
+  const chars: string[] = []
+  for (let code = 0x20; code <= 0x7e; code += 1) chars.push(String.fromCharCode(code))
+  return chars.concat(['\t', '\n', '\r', '\f', '\v', '\u2028', '\u2029', '\u00a0', '\u3000'])
+})()
+
+interface EscapeReading {
+  readonly set: CharSet
+  readonly end: number
+  readonly isClass: boolean
+}
+
+function readStructuralEscape(source: string, i: number): EscapeReading {
+  const n = source[i + 1]
+  if (n === undefined) return { set: STRUCTURAL_ANY, end: i + 1, isClass: false }
+  const cluster = STRUCTURAL_CLASSES[n]
+  if (cluster !== undefined) return { set: cluster, end: i + 2, isClass: true }
+  const single = STRUCTURAL_SINGLE_ESCAPES[n]
+  if (single !== undefined) return { set: (c) => c === single, end: i + 2, isClass: false }
+  if (n === 'x') {
+    const hex = source.slice(i + 2, i + 4)
+    if (/^[0-9A-Fa-f]{2}$/.test(hex)) {
+      const ch = String.fromCharCode(parseInt(hex, 16))
+      return { set: (c) => c === ch, end: i + 4, isClass: false }
+    }
+  }
+  if (n === 'u') {
+    const hex = source.slice(i + 2, i + 6)
+    if (/^[0-9A-Fa-f]{4}$/.test(hex)) {
+      const ch = String.fromCharCode(parseInt(hex, 16))
+      return { set: (c) => c === ch, end: i + 6, isClass: false }
+    }
+  }
+  // `\p{…}` / `\P{…}` need the Unicode property tables; treated as any-char (isClass so a following quantifier counts).
+  if (n === 'p' || n === 'P') return { set: STRUCTURAL_ANY, end: i + 2, isClass: true }
+  return { set: (c) => c === n, end: i + 2, isClass: false }
+}
+
+interface ClassReading {
+  readonly set: CharSet
+  readonly end: number
+}
+
+function parseStructuralClass(source: string, startAt: number): ClassReading {
+  let i = startAt + 1
+  let negate = false
+  if (source[i] === '^') {
+    negate = true
+    i += 1
+  }
+  const parts: CharSet[] = []
+  const readItem = (): { set: CharSet; end: number; literal: string | null } => {
+    if (source[i] === '\\') {
+      const esc = readStructuralEscape(source, i)
+      return { set: esc.set, end: esc.end, literal: null }
+    }
+    const ch = source[i]
+    return { set: (c) => c === ch, end: i + 1, literal: ch }
+  }
+  while (i < source.length && source[i] !== ']') {
+    const item = readItem()
+    i = item.end
+    if (item.literal !== null && source[i] === '-' && source[i + 1] !== undefined && source[i + 1] !== ']') {
+      i += 1
+      const hi = readItem()
+      i = hi.end
+      if (item.literal && hi.literal) {
+        const lo = item.literal
+        const up = hi.literal
+        parts.push((c) => c >= lo && c <= up)
+        continue
+      }
+      parts.push(item.set)
+      parts.push(hi.set)
+      continue
+    }
+    parts.push(item.set)
+  }
+  const body = (c: string): boolean => parts.some((part) => part(c))
+  return { set: negate ? (c) => !body(c) : body, end: i + 1 }
+}
+
+interface QuantifierReading {
+  readonly unbounded: boolean
+  readonly end: number
+}
+
+function readStructuralQuantifier(source: string, i: number): QuantifierReading | null {
+  if (source[i] === '+' || source[i] === '*') {
+    let end = i + 1
+    if (source[end] === '?') end += 1
+    return { unbounded: true, end }
+  }
+  if (source[i] === '{') {
+    const m = /^\{(\d+)(,(\d*))?\}/.exec(source.slice(i))
+    if (m === null) return null
+    const lazy = source[i + m[0].length] === '?' ? 1 : 0
+    const unbounded = m[2] !== undefined && m[3] === ''
+    return { unbounded, end: i + m[0].length + lazy }
+  }
+  return null
+}
+
+function skipStructuralGroupPrefix(source: string, i: number): readonly [number, boolean] {
+  let j = i + 1
+  if (source[j] === '?') {
+    if (source[j + 1] === ':' || source[j + 1] === '=' || source[j + 1] === '!') return [j + 2, true]
+    if (source[j + 1] === '<' && (source[j + 2] === '=' || source[j + 2] === '!')) return [j + 3, true]
+    if (source[j + 1] === '<') {
+      const close = source.indexOf('>', j + 2)
+      return [close === -1 ? j + 2 : close + 1, true]
+    }
+    return [j + 1, true]
+  }
+  return [j, false]
+}
+
+const structuralDot = (flags: string): CharSet =>
+  flags.includes('s') ? STRUCTURAL_ANY : (c) => c !== '\n' && c !== '\r' && c !== '\u2028' && c !== '\u2029'
+
+function firstCharSetAfter(source: string, i: number, flags: string, depth = 0): CharSet | undefined {
+  if (depth > 6) return undefined
+  let j = i
+  while (j < source.length && source[j] === ')') j += 1
+  if (j >= source.length) return undefined
+  const ch = source[j]
+  if (ch === '^' || ch === '$' || ch === '|') return undefined
+  let set: CharSet
+  let end: number
+  if (ch === '\\') {
+    if (source[j + 1] === 'b' || source[j + 1] === 'B') return undefined // zero-width: not a consuming successor
+    const esc = readStructuralEscape(source, j)
+    set = esc.set
+    end = esc.end
+  } else if (ch === '[') {
+    const cls = parseStructuralClass(source, j)
+    set = cls.set
+    end = cls.end
+  } else if (ch === '.') {
+    set = structuralDot(flags)
+    end = j + 1
+  } else if (ch === '(') {
+    const [inner, lookaround] = skipStructuralGroupPrefix(source, j)
+    if (lookaround) return undefined // lookarounds consume nothing
+    const innerSet = firstCharSetAfter(source, inner, flags, depth + 1)
+    if (innerSet === undefined) return undefined
+    set = innerSet
+    end = inner
+  } else if (ch === ')') {
+    return undefined
+  } else {
+    set = (c) => c === ch
+    end = j + 1
+  }
+  if (source[end] === '?') return undefined // an optional successor is not required
+  return set
+}
+
+function structuralIntersects(a: CharSet, b: CharSet): boolean {
+  return STRUCTURAL_ALPHABET.some((c) => a(c) && b(c))
+}
+
+function isAnchorExempt(source: string): boolean {
+  return /^\^/.test(source)
+}
+
+/** The rule with both exemptions. Shape only, never timed. Returns the overlap findings for one literal. */
+function structuralFindings(source: string, flags: string): StructuralFinding[] {
+  if (isAnchorExempt(source)) return []
+  const findings: StructuralFinding[] = []
+  let i = 0
+  while (i < source.length) {
+    const ch = source[i]
+    if (ch === '\\') {
+      const esc = readStructuralEscape(source, i)
+      if (esc.isClass) {
+        const q = readStructuralQuantifier(source, esc.end)
+        if (q !== null && q.unbounded) {
+          const succ = firstCharSetAfter(source, q.end, flags)
+          if (succ !== undefined && structuralIntersects(esc.set, succ)) {
+            findings.push({ run: source.slice(i, q.end), successor: source.slice(q.end, Math.min(q.end + 12, source.length)) })
+          }
+        }
+      }
+      i = esc.end
+      continue
+    }
+    if (ch === '[') {
+      const cls = parseStructuralClass(source, i)
+      const q = readStructuralQuantifier(source, cls.end)
+      if (q !== null && q.unbounded) {
+        const succ = firstCharSetAfter(source, q.end, flags)
+        if (succ !== undefined && structuralIntersects(cls.set, succ)) {
+          findings.push({ run: source.slice(i, q.end), successor: source.slice(q.end, Math.min(q.end + 12, source.length)) })
+        }
+      }
+      i = cls.end
+      continue
+    }
+    if (ch === '.') {
+      const q = readStructuralQuantifier(source, i + 1)
+      if (q !== null && q.unbounded) {
+        const succ = firstCharSetAfter(source, q.end, flags)
+        if (succ !== undefined && structuralIntersects(structuralDot(flags), succ)) {
+          findings.push({ run: source.slice(i, q.end), successor: source.slice(q.end, Math.min(q.end + 12, source.length)) })
+        }
+      }
+      i += 1
+      continue
+    }
+    i += 1
+  }
+  return findings
+}
+
+describe('the diagnostics ReDoS gate also judges pattern shape, never elapsed time', () => {
+  it('A1 refuses the mutation: an unbounded clone of a shipped bounded literal is structurally refused', () => {
+    const donors = LITERALS.filter(
+      (literal) => literal.source.includes('object of type .{1,300} has no len') || literal.source.includes('index .{1,300} is out of bounds'),
+    )
+    expect(donors.length, 'no bounded {1,300} donor literal to mutate — the shipped bounded atoms moved').toBeGreaterThan(0)
+    const notRefused = donors
+      .map((donor) => ({ donor, clone: donor.source.replace('{1,300}', '+') }))
+      .filter(({ donor, clone }) => clone === donor.source || structuralFindings(clone, donor.flags).length === 0)
+      .map(({ donor }) => donor.token)
+    expect(
+      notRefused,
+      'a mutation of a shipped bounded atom to an unbounded run was NOT refused — the clone is a genuine unbounded ' +
+        'quantifier over a class that matches its successor, so the predicate is not looking',
+    ).toEqual([])
+  })
+
+  it('A2 accepts the shipped tree: no lifted literal is structurally refused (both exemptions applied)', () => {
+    const refused = LITERALS.map((literal) => ({ literal, findings: structuralFindings(literal.source, literal.flags) })).filter(
+      (entry) => entry.findings.length > 0,
+    )
+    console.log(
+      `structural gate: ${LITERALS.length} lifted literals, ${refused.length} structurally refused ` +
+        `(an unbounded class overlapping its required successor; ^-anchored and no-required-successor runs exempt)`,
+    )
+    for (const { literal, findings } of refused) {
+      for (const finding of findings) {
+        console.log(`structural gate: REFUSED ${literal.file} ${literal.token} — run ${JSON.stringify(finding.run)} before ${JSON.stringify(finding.successor)}`)
+      }
+    }
+    expect(
+      refused.map((entry) => `${entry.literal.file} ${entry.literal.token}`),
+      'a shipped literal carries an unbounded class that can also match the first character of what follows it — the ' +
+        'per-start backtracking shape this gate exists to refuse; bound it to {1,N} or anchor it',
+    ).toEqual([])
+  })
+
+  it('A3 anti-vacuity: a mutation whose successor the class cannot match is ACCEPTED (the check is not refusal-all)', () => {
+    // `[^y]` excludes `y`, so `[^y]+y` cannot backtrack into its own successor — the shape is linear and must pass.
+    const accepted = structuralFindings('[^y]+y', '')
+    // The twin: `[^y]` DOES match `z`, so `[^y]+z` is a genuine overlap and must be refused — proof the arm can go red.
+    const refusedTwin = structuralFindings('[^y]+z', '')
+    console.log(
+      `structural gate: anti-vacuity — [^y]+y findings=${accepted.length} (expect 0), [^y]+z findings=${refusedTwin.length} (expect >=1)`,
+    )
+    expect(accepted, '[^y]+y was refused — the class cannot match y, so this arm is refusing on shape noise, not overlap').toEqual([])
+    expect(refusedTwin.length, '[^y]+z was accepted — the twin cannot go red, so A2 could be green for the wrong reason').toBeGreaterThan(0)
+  })
+
+  it('A4 the known-hard case: javascript.ts NPM_SCRIPT_LINE is bounded and structurally accepted (v1 §3 row 1)', () => {
+    // v1 §3 row 1 was recorded BEFORE writing: the shipped `\S+@` is refused (an unbounded \S run before `@`, which \S
+    // matches) and a bounded `\S{1,300}@` rewrite keeps every existing fixture green (build/dev still captured), so it
+    // was bounded rather than exempted. This arm pins that decision against the tree.
+    const npm = LITERALS.find((literal) => literal.source.includes('Failed at the'))
+    expect(npm, 'javascript.ts no longer carries the "Failed at the" NPM script literal').toBeDefined()
+    expect(
+      npm?.source ?? '',
+      'NPM_SCRIPT_LINE lost its bounded first \\S run — the version that shipped (\\S+@) is a per-start re-walk on a log ' +
+        'line that repeats the trigger',
+    ).toContain('\\S{1,300}@')
+    expect(
+      structuralFindings(npm?.source ?? '', npm?.flags ?? ''),
+      'the shipped NPM_SCRIPT_LINE is still structurally refused — the A4 bound is not doing its job',
     ).toEqual([])
   })
 })

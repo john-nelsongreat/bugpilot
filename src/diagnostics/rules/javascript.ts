@@ -196,7 +196,7 @@ const NPM_NETWORK_CODES = new Set([
   'SELF_SIGNED_CERT_IN_CHAIN',
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
 ])
-const NPM_SCRIPT_LINE = /Failed at the (?:\S+@\S+\s+)?(\S+) script\b/
+const NPM_SCRIPT_LINE = /Failed at the (?:\S{1,300}@\S+\s+)?(\S+) script\b/
 const NPM_PEER_LINE =
   /^npm (?:ERR!|error)\s+peer (\S+?)@"([^"]+)" from (\S+?)@(\S+)$/m
 const NPM_FOUND_LINE = /^npm (?:ERR!|error)\s+Found: (\S+?)@(\S+)$/m
