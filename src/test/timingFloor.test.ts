@@ -117,6 +117,22 @@ describe('timing floor calibration', () => {
     expect(() => calibrateTimingFloor(() => 0)).toThrow(/never reached/)
   })
 
+  it('reports both the advance count and the read count when the sweep has too few steps', () => {
+    // F-241-4: this clock advances twice across the five sweep reads (the first read is the
+    // reference, not a sweep read), so it is stalled rather than merely coarse, and the refusal
+    // has to carry the read count that produced the two advances — that is the diagnosis the
+    // message exists for.
+    const values = [0, 0, 0, 5, 5, 10.5]
+    let index = 0
+    const clock: Clock = () => values[Math.min(index++, values.length - 1)] ?? 10.5
+    expect(() => calibrateTimingFloor(clock)).toThrow(/advanced only 2 time\(s\) in 10 ms after 5 read\(s\)/)
+  })
+
+  it('keeps a normally advancing clock certifiable through the same resolution site (control)', () => {
+    const report = calibrateTimingFloor(steppedClock(() => 0.01))
+    expect(report.floorMs).toBe(0.1)
+  })
+
   it('requires five resolved samples per arm, matching the gate estimator', () => {
     // The 10 ms sweep runs on 0.002 ms steps, then eight full spins resolve before the clock turns
     // coarse: four resolved samples per arm. A three-sample rule would have accepted this clock on

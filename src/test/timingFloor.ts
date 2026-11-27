@@ -95,7 +95,8 @@ function measureResolutionMs(now: Clock): number {
   }
   if (steps.length < MIN_SWEEP_STEPS) {
     throw new Error(
-      `timing calibration: the clock advanced only ${steps.length} time(s) in ${SWEEP_MS} ms — a sweep ` +
+      `timing calibration: the clock advanced only ${steps.length} time(s) in ${SWEEP_MS} ms after ` +
+        `${iterations} read(s) — a sweep ` +
         `needs at least ${MIN_SWEEP_STEPS} increments to establish a dominant resolution, so this clock ` +
         'is frozen, stalled, or coarser than any floor these gates can measure',
     )
