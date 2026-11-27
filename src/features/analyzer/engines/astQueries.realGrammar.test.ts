@@ -522,6 +522,90 @@ describe('AST queries against the shipped grammars', () => {
     }
   })
 
+  it('does not report the goto target label that follows the goto, but keeps genuinely dead code (arm B)', () => {
+    const rule = ruleFor(
+      'bugpilot/ast/unreachable-code',
+      'c',
+      '(compound_statement [(return_statement) (break_statement) (continue_statement) (goto_statement)] (_) @after)',
+    )
+    const adjacent = analyse(rule, 'int f(void){ goto end; end: cleanup(); return; }')
+    expect(
+      adjacent.hits.filter((hit) => hit.message.includes('end:')),
+      `the goto target label must not be reported:\n${adjacent.sexp}`,
+    ).toEqual([])
+    // The statement the goto really skips is dead code and must keep reporting.
+    const skipped = analyse(rule, 'int g(void){ goto end; x = 1; end: cleanup(); }')
+    expect(skipped.hits.some((hit) => hit.message.includes('x = 1;')), skipped.sexp).toBe(true)
+  })
+
+  it('does not report the stray empty statement after a jump, but keeps real dead statements (arm A)', () => {
+    const rule = ruleFor(
+      'bugpilot/ast/unreachable-code',
+      'c',
+      '(compound_statement [(return_statement) (break_statement) (continue_statement) (goto_statement)] (_) @after)',
+    )
+    const stray = analyse(
+      rule,
+      ['int cmp(int a, int b) {', '    if (a != b)', '    {', '        return false;;', '    }', '    return true;', '}'].join('\n'),
+    )
+    expect(stray.hits, `the stray semicolon must not be reported:\n${stray.sexp}`).toEqual([])
+    // A real statement the return skips must keep reporting (fixture 10's shape).
+    const alive = analyse(rule, 'int m(void) {\n    return 1;\n    free(p);\n}\n')
+    expect(alive.hits.length, alive.sexp).toBeGreaterThan(0)
+  })
+
+  it('rejects goto targets and stray semicolons on cpp while dead code after a throw still reports (arms B-cpp, A-cpp)', () => {
+    const rule = ruleFor(
+      'bugpilot/ast/unreachable-code',
+      'cpp',
+      '(compound_statement [(return_statement) (break_statement) (continue_statement) (goto_statement) (throw_statement)] (_) @after)',
+    )
+    const adjacent = analyse(rule, 'int f(void){ goto end; end: cleanup(); return; }')
+    expect(
+      adjacent.hits.filter((hit) => hit.message.includes('end:')),
+      `the goto target label must not be reported:\n${adjacent.sexp}`,
+    ).toEqual([])
+    const stray = analyse(
+      rule,
+      ['int cmp(int a, int b) {', '    if (a != b)', '    {', '        return false;;', '    }', '    return true;', '}'].join('\n'),
+    )
+    expect(stray.hits, `the stray semicolon must not be reported:\n${stray.sexp}`).toEqual([])
+    const dead = analyse(rule, 'void m() {\n    throw 1;\n    g();\n}\n')
+    expect(dead.hits.length, dead.sexp).toBeGreaterThan(0)
+  })
+
+  it('rejects goto targets and empty statements on go while dead code between goto and its label still reports (arms B-go, C-go)', () => {
+    const rule = ruleFor(
+      'bugpilot/ast/unreachable-code',
+      'go',
+      '(statement_list [(return_statement) (break_statement) (continue_statement) (goto_statement) (fallthrough_statement)] (_) @after)',
+    )
+    const adjacent = analyse(
+      rule,
+      ['package main', '', 'func f() {', '\tgoto end', 'end:', '\treturn', '}', ''].join('\n'),
+    )
+    expect(adjacent.hits, `the goto target label must not be reported:\n${adjacent.sexp}`).toEqual([])
+    const mixed = analyse(
+      rule,
+      ['package main', '', 'func h() {', '\tgoto end', '\tx := 1', 'end:', '\treturn', '}', ''].join('\n'),
+    )
+    expect(
+      mixed.hits.filter((hit) => hit.message.includes('end:')),
+      `the goto target label must not be reported:\n${mixed.sexp}`,
+    ).toEqual([])
+    expect(mixed.hits.some((hit) => hit.message.includes('x := 1')), mixed.sexp).toBe(true)
+  })
+
+  it('reports nothing for empty statements that no jump precedes (arms D1 and D2)', () => {
+    const rule = ruleFor(
+      'bugpilot/ast/unreachable-code',
+      'c',
+      '(compound_statement [(return_statement) (break_statement) (continue_statement) (goto_statement)] (_) @after)',
+    )
+    expect(analyse(rule, 'void h(int x) { for (;;) { if (x) break; ; } }').hits).toEqual([])
+    expect(analyse(rule, 'void i(void) { int a = 1; };').hits).toEqual([])
+  })
+
   it('names every rule it tests instead of counting array positions', () => {
     // A positional `AST_RULES[n]` changes meaning the moment a define is inserted, and what it
     // breaks reads like a detection bug rather than an indexing one. Naming is permanent only if
