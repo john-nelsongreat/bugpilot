@@ -13,7 +13,9 @@ const BEFORE_INITIALIZATION =
 
 const TYPE_ERROR = /^TypeError:\s+(.+)$/
 const PYTHON_TYPE_ERROR =
-  /(?:unsupported operand type|can only concatenate|object is not (?:subscriptable|callable|iterable)|required positional argument|takes \d+ positional arguments?|object of type .+ has no len|not supported between instances of|NoneType)/i
+  // Bounded to {1,300}: `object of type .+ has no len` re-walked a long run from every start offset and measured
+  // quadratic (r ≈ 4.0 per doubling, an21-quadratic-growth.log); real Python type names are far shorter than 300.
+  /(?:unsupported operand type|can only concatenate|object is not (?:subscriptable|callable|iterable)|required positional argument|takes \d+ positional arguments?|object of type .{1,300} has no len|not supported between instances of|NoneType)/i
 const READ_PROPERTY_MODERN =
   /^Cannot read properties of (undefined|null) \(reading '([^']+)'\)$/
 const READ_PROPERTY_LEGACY =

@@ -22,6 +22,14 @@ export const MAX_ERROR_TEXT_LENGTH = 20_000
  */
 export const MAX_ACCEPTED_ERROR_TEXT_LENGTH = 200_000
 
+/**
+ * `reproductionDetails` is the only scanned input with no length refusal anywhere, and it is supplementary — the
+ * error text already carries the exception. A quarter of the error-text ceiling keeps the whole scanned text inside
+ * 1.25x of the previous bound while guaranteeing that the details head is read even when the error text fills its
+ * window, which a cap on the concatenation could not promise.
+ */
+const MAX_DETAILS_SCAN_LENGTH = MAX_ERROR_TEXT_LENGTH / 4
+
 const WINDOW_LIMITATION =
   'The paste exceeded 20,000 characters, so the engine analysed only the window around the final exception line; context outside that window was not scanned.'
 
@@ -181,7 +189,11 @@ const LANGUAGE_SIGNALS: ReadonlyArray<{
     language: 'python',
     label: 'a .py filename',
     weight: 1,
-    pattern: /\b[\w.-]+\.py\b/i,
+    // Bounded to {1,300} for the same reason as the javascript frame pattern further down: `[\w.-]+` re-walked a
+    // multi-dot identifier run from every start offset and measured quadratic through diagnose() (r ≈ 4.0 per
+    // doubling, an21-quadratic-growth.log). A match may start later inside the run, so a path far longer than 300
+    // characters still tags; only per-start work is capped.
+    pattern: /\b[\w.-]{1,300}\.py\b/i,
   },
   {
     language: 'python',
@@ -223,7 +235,10 @@ const LANGUAGE_SIGNALS: ReadonlyArray<{
     language: 'javascript',
     label: 'a .js or .ts filename',
     weight: 1,
-    pattern: /\b[\w.-]+\.(?:js|mjs|cjs|jsx|ts|tsx)\b/i,
+    // Bounded to {1,300} like the .py tagger above; the multi-dot run re-walked from every start offset measured
+    // quadratic (r ≈ 4.0 per doubling, an21-quadratic-growth.log), and a match starting later in the run keeps
+    // matching paths far longer than 300 characters.
+    pattern: /\b[\w.-]{1,300}\.(?:js|mjs|cjs|jsx|ts|tsx)\b/i,
   },
   {
     language: 'javascript',
@@ -1017,8 +1032,13 @@ function collectLanguageSignals(
   errorText: string,
   reproductionDetails: string,
 ): LanguageSignals {
+  // `reproductionDetails` has no engine-side length refusal, and the taggers below re-walk a multi-dot run from every
+  // start offset; reading the whole tail measured 13,996.5 ms for 40 KB in one diagnose() call
+  // (an22-e2e-40k.before.log). Only this field is capped, at the scan: the error text arrives already windowed to
+  // MAX_ERROR_TEXT_LENGTH, so a cap on the concatenation would leave a full-window error text with no room for the
+  // details, and the head of the details must still tag even then.
   const text = reproductionDetails
-    ? `${errorText}\n${reproductionDetails}`
+    ? `${errorText}\n${reproductionDetails.slice(0, MAX_DETAILS_SCAN_LENGTH)}`
     : errorText
   const signals: LanguageSignals = { python: [], javascript: [] }
 
