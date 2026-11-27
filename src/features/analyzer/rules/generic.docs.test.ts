@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest'
 import type { SourceLanguage } from '../archive/classify'
 import { ALL_TEXT_LANGUAGES } from './context'
 import { genericRules } from './generic'
+import { activeRules } from './registry'
 import { trojanSourceRules } from './trojanSource'
 import type { AnalyzerRule } from './types'
+import { RETIRED_FIXTURE_RULES } from '../../../test/retiredRuleFixture'
 
 /**
  * README's Rules table names, for every registered pattern rule it lists, the tier, the headline
@@ -33,6 +35,14 @@ const TABLE_HEADER = '| Rule id | Tier | Severity | Languages | Finds |'
 
 /** Every registered pattern rule the table covers: the generic family plus the two trojan-source ids. */
 const COVERED: readonly AnalyzerRule[] = [...genericRules, ...trojanSourceRules]
+
+/**
+ * AN-16: the table describes rules the product *runs*. A retired rule stays in the registry for
+ * identity, but a row that still presents it as active detection is a drift this gate must catch,
+ * so the derivation reads the active set. Today no shipped rule is retired and the two sets are
+ * identical; the arm below proves the derivation actually drops a retired entry.
+ */
+const ACTIVE_COVERED: readonly AnalyzerRule[] = activeRules(COVERED)
 
 /** The words README uses for a language, in the one cell that enumerates instead of generalising. */
 const LANGUAGE_WORD: Record<string, SourceLanguage> = {
@@ -93,10 +103,16 @@ describe('the Rules table cannot drift out of the registry', () => {
     const tableIds = [...rows.keys()]
       .filter((id) => id.startsWith('bugpilot/generic/'))
       .sort()
-    expect(tableIds).toEqual(COVERED.map((rule) => rule.id).sort())
+    expect(tableIds).toEqual(ACTIVE_COVERED.map((rule) => rule.id).sort())
   })
 
-  for (const rule of COVERED) {
+  it('would drop a retired rule from the active coverage instead of describing it as running', () => {
+    const withRetired = activeRules([...COVERED, ...RETIRED_FIXTURE_RULES])
+    expect(withRetired.map((rule) => rule.id)).toEqual(ACTIVE_COVERED.map((rule) => rule.id))
+    expect(withRetired.map((rule) => rule.id)).not.toContain(RETIRED_FIXTURE_RULES[0]?.id)
+  })
+
+  for (const rule of ACTIVE_COVERED) {
     it(`states the tier, headline severity and languages of ${rule.id} exactly as the registry has them`, () => {
       const row = rows.get(rule.id)
       if (!row) throw new Error(`README.md has no row for ${rule.id}`)

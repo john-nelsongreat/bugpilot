@@ -7,6 +7,8 @@ import { prepareFixPlan as prepareFixPlanDefault, type FixPlan } from '../fixes/
 import type { FixCandidate } from '../fixes/types'
 import { NOT_CHECKED_BY_LANGUAGE, languageLabel } from '../languages'
 import { splitNoteFindings } from '../rules/notes'
+import { ruleById } from '../rules/registry'
+import type { AnalyzerRule, RuleRetirement } from '../rules/types'
 import { sanitizeCodeForDisplay, sanitizeForDisplay, truncateForDisplay } from '../sanitize/display'
 import type { AnalyzerFinding, AnalyzerReport, CoverageTier } from '../types'
 
@@ -85,11 +87,13 @@ interface FindingCardProps {
   finding: AnalyzerFinding
   candidate?: FixCandidate
   unavailableReason?: string
+  /** Set when the finding's rule has been retired; no change is offered for it. */
+  retired?: RuleRetirement
   checked: boolean
   onSelect: (checked: boolean) => void
 }
 
-function FindingCard({ finding, candidate, unavailableReason, checked, onSelect }: FindingCardProps) {
+function FindingCard({ finding, candidate, unavailableReason, retired, checked, onSelect }: FindingCardProps) {
   const titleId = `finding-${finding.id}`
   return (
     <article className="analyze-finding" aria-labelledby={titleId}>
@@ -171,9 +175,16 @@ function FindingCard({ finding, candidate, unavailableReason, checked, onSelect 
         ) : (
           <>
             <p className="eyebrow">
-              Suggested direction ({finding.fix?.riskClass ?? 'manual-only'}, not applied)
+              {retired
+                ? 'Rule retired (not applied)'
+                : `Suggested direction (${finding.fix?.riskClass ?? 'manual-only'}, not applied)`}
             </p>
-            {unavailableReason ? (
+            {retired ? (
+              <p className="analyze-unavailable">
+                This rule was retired on {retired.at}. {sanitizeForDisplay(retired.reason)}
+              </p>
+            ) : null}
+            {!retired && unavailableReason ? (
               <p className="analyze-unavailable">
                 No automatic change offered: {sanitizeForDisplay(unavailableReason)}
               </p>
@@ -223,6 +234,11 @@ export interface AnalyzeResultsProps {
   onClear: () => void
   sources?: readonly ArchiveEntry[]
   prepareFixPlan?: PrepareFixPlan
+  /**
+   * Resolves a finding's rule for the retirement notice. Injectable because no shipped rule is
+   * retired; the default is the identity lookup over the full registry.
+   */
+  ruleLookup?: (id: string) => AnalyzerRule | undefined
 }
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set()
@@ -242,6 +258,7 @@ export function AnalyzeResults({
   onClear,
   sources = EMPTY_SOURCES,
   prepareFixPlan = defaultPrepareFixPlan,
+  ruleLookup = ruleById,
 }: AnalyzeResultsProps) {
   const [severity, setSeverity] = useState<'all' | Severity>('all')
   const [file, setFile] = useState('all')
@@ -261,6 +278,19 @@ export function AnalyzeResults({
   const planError = planStateMatches ? planState.error : null
   const selected = planStateMatches ? planState.selected : EMPTY_SELECTION
 
+  /**
+   * A retired rule can no longer justify a change even when a stale plan still carries one, so the
+   * findings whose rule is retired are removed from the offered changes before anything renders.
+   */
+  const retirementByFindingId = useMemo(() => {
+    const map = new Map<string, RuleRetirement>()
+    for (const finding of report.findings) {
+      const retired = ruleLookup(finding.ruleId)?.retired
+      if (retired) map.set(finding.id, retired)
+    }
+    return map
+  }, [report.findings, ruleLookup])
+
   useEffect(() => {
     if (!planningAvailable) return
     const controller = new AbortController()
@@ -274,7 +304,10 @@ export function AnalyzeResults({
           error: null,
           selected: new Set(
             next.available
-              .filter((candidate) => candidate.riskClass === 'safe')
+              .filter(
+                (candidate) =>
+                  candidate.riskClass === 'safe' && !retirementByFindingId.has(candidate.findingId),
+              )
               .map((candidate) => candidate.findingId),
           ),
         })
@@ -292,21 +325,32 @@ export function AnalyzeResults({
       },
     )
     return () => controller.abort()
-  }, [planningAvailable, prepareFixPlan, report, sources])
+  }, [planningAvailable, prepareFixPlan, report, sources, retirementByFindingId])
 
   const candidatesByFinding = useMemo(
-    () => new Map((plan?.available ?? []).map((candidate) => [candidate.findingId, candidate])),
-    [plan],
+    () =>
+      new Map(
+        (plan?.available ?? [])
+          .filter((candidate) => !retirementByFindingId.has(candidate.findingId))
+          .map((candidate) => [candidate.findingId, candidate]),
+      ),
+    [plan, retirementByFindingId],
   )
   const selectedCandidates = useMemo(
-    () => (plan?.available ?? []).filter((candidate) => selected.has(candidate.findingId)),
-    [plan, selected],
+    () =>
+      (plan?.available ?? []).filter(
+        (candidate) =>
+          selected.has(candidate.findingId) && !retirementByFindingId.has(candidate.findingId),
+      ),
+    [plan, selected, retirementByFindingId],
   )
   const selectedFiles = useMemo(
     () => new Set(selectedCandidates.map((candidate) => candidate.file)),
     [selectedCandidates],
   )
-  const hasCandidates = (plan?.available.length ?? 0) > 0
+  const hasCandidates = (plan?.available ?? []).some(
+    (candidate) => !retirementByFindingId.has(candidate.findingId),
+  )
 
   function toggleSelection(findingId: string, checked: boolean): void {
     setPlanState((current) => {
@@ -661,6 +705,7 @@ export function AnalyzeResults({
                             finding={finding}
                             candidate={candidatesByFinding.get(finding.id)}
                             unavailableReason={plan?.unavailable.get(finding.id)}
+                            retired={retirementByFindingId.get(finding.id)}
                             checked={selected.has(finding.id)}
                             onSelect={(checked) => toggleSelection(finding.id, checked)}
                           />
@@ -719,6 +764,7 @@ export function AnalyzeResults({
                       finding={finding}
                       candidate={candidatesByFinding.get(finding.id)}
                       unavailableReason={plan?.unavailable.get(finding.id)}
+                      retired={retirementByFindingId.get(finding.id)}
                       checked={selected.has(finding.id)}
                       onSelect={(checked) => toggleSelection(finding.id, checked)}
                     />

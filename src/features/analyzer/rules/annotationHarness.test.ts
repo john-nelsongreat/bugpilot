@@ -8,8 +8,15 @@ import type { ArchiveEntry } from '../archive/guard'
 import { analyzeEntries } from '../analysis/engine'
 import { AST_RULES } from '../engines/astQueries'
 import { NOTE_RULE_IDS } from './notes'
-import { ANALYZER_RULES, TS_SYNTAX_RULE_ID } from './registry'
+import { ANALYZER_RULES, TS_SYNTAX_RULE_ID, activeRules, retiredRules, ruleByIdFrom } from './registry'
 import { SENSITIVE_RULE_IDS } from './sensitiveFiles'
+import type { AnalyzerRule } from './types'
+import {
+  RETIRED_FIXTURE_FILE,
+  RETIRED_FIXTURE_RULES,
+  RETIRED_FIXTURE_TEXT,
+  RETIRED_RULE_ID,
+} from '../../../test/retiredRuleFixture'
 
 /**
  * AN-14: annotation-in-fixture rule testing.
@@ -24,6 +31,11 @@ import { SENSITIVE_RULE_IDS } from './sensitiveFiles'
  *
  * The corpus is derived from the shipped registry (`ANALYZER_RULES`), never from a list typed here:
  * adding a rule without a fixture turns this file red.
+ *
+ * AN-16: the must-fire population is the *active* rules. A rule carrying `retired` stays in the
+ * identity list and in the annotations, but it cannot be required to fire — retirement says it must
+ * never report, so demanding hits would make a healthy tree red. The retired arms below state that
+ * trade-off explicitly instead of letting the loops absorb it, and the census pins both numbers.
  */
 
 const FIXTURE_DIR = resolve(process.cwd(), 'src/features/analyzer/rules/fixtures')
@@ -140,6 +152,30 @@ function allFindings(): ReturnType<typeof analyzeEntries>['files'][number]['find
 }
 
 const registryIds = ANALYZER_RULES.map((rule) => rule.id)
+/** AN-16: what the harness may require to fire. Identity lookups keep using `registryIds`. */
+const activeRegistryRules = activeRules(ANALYZER_RULES)
+const activeRegistryIds = activeRegistryRules.map((rule) => rule.id)
+
+function fixtureCorpus(): Fixture[] {
+  return [
+    {
+      name: RETIRED_FIXTURE_FILE,
+      text: RETIRED_FIXTURE_TEXT,
+      markers: parseAnnotations(RETIRED_FIXTURE_TEXT),
+    },
+  ]
+}
+
+function findingsFor(
+  entries: readonly ArchiveEntry[],
+  rules: readonly AnalyzerRule[],
+): { file: string; ruleId: string; range: { startLine: number } }[] {
+  const result = analyzeEntries(entries, { rules })
+  expect(result.cancelled, 'the fixture batch must not be cancelled').toBe(false)
+  return result.files.flatMap((file) =>
+    file.findings.map((finding) => ({ file: file.file, ruleId: finding.ruleId, range: finding.range })),
+  )
+}
 
 describe('AN-14 annotation grammar', () => {
   it('recognises a marker after each pinned comment prefix and rejects every near miss', () => {
@@ -182,7 +218,7 @@ describe('AN-14 rule census', () =>
     const fixtures = corpus()
     // The unit of coverage is an annotation, not a file: one fixture may carry several rules, and a
     // line may legitimately belong to two of them. What must hold is full registry coverage.
-    for (const ruleId of registryIds) {
+    for (const ruleId of activeRegistryIds) {
       expect(
         fixtures.some((fixture) => fixture.markers.some((m) => m.kind === 'ruleid' && m.ruleId === ruleId)),
         `${ruleId} has no ruleid: annotation`,
@@ -234,7 +270,7 @@ describe('AN-14 annotation-in-fixture harness', () => {
     expect(allFindings().length).toBeGreaterThan(0)
   })
 
-  for (const rule of ANALYZER_RULES) {
+  for (const rule of activeRegistryRules) {
     it(`${rule.id} fires on its annotated lines and nowhere else`, () => {
       const reported = new Map(reportedLines(allFindings(), rule.id))
       const violations: string[] = []
@@ -255,4 +291,50 @@ describe('AN-14 annotation-in-fixture harness', () => {
       ).toEqual(annotatedLines(corpus(), 'ruleid', rule.id))
     })
   }
+})
+
+describe('AN-16 retirement partition', () => {
+  const entries = [asEntry(RETIRED_FIXTURE_FILE, RETIRED_FIXTURE_TEXT)]
+
+  it('census: no shipped rule is retired, and the fixture population carries one', () => {
+    const shipped = retiredRules(ANALYZER_RULES).map((rule) => rule.id)
+    expect(shipped, 'a shipped rule carries retired; that is an owner decision, not a fixture').toEqual([])
+    expect(retiredRules(RETIRED_FIXTURE_RULES).map((rule) => rule.id)).toEqual([RETIRED_RULE_ID])
+    expect(activeRules(RETIRED_FIXTURE_RULES).map((rule) => rule.id)).not.toContain(RETIRED_RULE_ID)
+    console.log(
+      `[AN-16] shipped_retired=${shipped.length}` +
+        ` fixture_retired=${retiredRules(RETIRED_FIXTURE_RULES).length}` +
+        ` active_rules=${activeRules(ANALYZER_RULES).length}`,
+    )
+  })
+
+  it('resolves a retired id for an identity lookup, with its reason and date', () => {
+    const resolved = ruleByIdFrom(RETIRED_FIXTURE_RULES, RETIRED_RULE_ID)
+    expect(resolved?.retired?.reason.length).toBeGreaterThan(0)
+    expect(resolved?.retired?.at).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(ruleByIdFrom(RETIRED_FIXTURE_RULES, 'bugpilot/fixture/absent')).toBeUndefined()
+  })
+
+  it('produces zero findings for the retired rule through the execution path', () => {
+    const fired = findingsFor(entries, activeRules(RETIRED_FIXTURE_RULES)).filter(
+      (finding) => finding.ruleId === RETIRED_RULE_ID,
+    )
+    expect(fired).toEqual([])
+  })
+
+  it('fires when left in the execution list, so the active selection is what stops it (control)', () => {
+    const fired = findingsFor(entries, RETIRED_FIXTURE_RULES).filter(
+      (finding) => finding.ruleId === RETIRED_RULE_ID,
+    )
+    expect(fired.map((finding) => finding.range.startLine)).toEqual([1, 3])
+  })
+
+  it('keeps the retired rule annotated, so the harness states retirement rather than forgetting it', () => {
+    const annotated = annotatedLines(fixtureCorpus(), 'ruleid', RETIRED_RULE_ID)
+    expect(annotated, 'the retired fixture lost its annotations, so the harness would be blind by silence').toEqual([
+      [RETIRED_FIXTURE_FILE, [1, 3]],
+    ])
+    const reported = lineSet(reportedLines(findingsFor(entries, activeRules(RETIRED_FIXTURE_RULES)), RETIRED_RULE_ID))
+    expect(reported, 'the retired rule reported through the execution path').toEqual([])
+  })
 })

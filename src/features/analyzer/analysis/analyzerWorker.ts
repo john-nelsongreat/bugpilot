@@ -1,5 +1,5 @@
 import { analyzeFile, type AnalysisBatchResult, type AnalysisLimits, type FileAnalysis } from './engine'
-import { ANALYZER_RULES } from '../rules/registry'
+import { ACTIVE_ANALYZER_RULES } from '../rules/registry'
 import type { AnalyzerRequest, AnalyzerResponse, WorkerScope } from './analyzerProtocol'
 
 /**
@@ -96,7 +96,7 @@ export function startAnalyzerWorker(scope: WorkerScope): void {
       postProgress()
       for (const entry of message.entries) {
         if (controller.signal.aborted) break
-        const analysis = analyzeFile(entry, { rules: ANALYZER_RULES, limits, signal: controller.signal })
+        const analysis = analyzeFile(entry, { rules: ACTIVE_ANALYZER_RULES, limits, signal: controller.signal })
         if (!analysis) break
         files.push(analysis)
         findings += analysis.findings.length

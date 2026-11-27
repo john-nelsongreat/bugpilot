@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { detectLanguage } from '../archive/classify'
 import { buildLineStarts } from './context'
-import { ANALYZER_RULES, TS_SYNTAX_RULE_ID, ruleById, rulesForLanguage } from './registry'
+import {
+  ACTIVE_ANALYZER_RULES,
+  ANALYZER_RULES,
+  TS_SYNTAX_RULE_ID,
+  activeRules,
+  retiredRules,
+  ruleById,
+  ruleByIdFrom,
+  rulesForLanguage,
+} from './registry'
 import type { RuleFile } from './types'
+import { RETIRED_FIXTURE_RULES, RETIRED_RULE_ID } from '../../../test/retiredRuleFixture'
 
 function emptyFile(): RuleFile {
   const text = ''
@@ -118,5 +128,33 @@ describe('analyzer rule registry', () => {
     expect(TS_SYNTAX_RULE_ID).toBe('bugpilot/typescript/syntax')
     expect(ruleById(TS_SYNTAX_RULE_ID)).toBeUndefined()
     expect(ruleById('bugpilot/secret/aws-access-key')?.tier).toBe('pattern')
+  })
+})
+
+describe('AN-16 retirement partition', () => {
+  it('runs every shipped rule: the identity list and the execution list name the same rules', () => {
+    expect(retiredRules(ANALYZER_RULES).map((rule) => rule.id)).toEqual([])
+    expect(ACTIVE_ANALYZER_RULES.map((rule) => rule.id)).toEqual(ANALYZER_RULES.map((rule) => rule.id))
+  })
+
+  it('partitions any rule list by retirement without mutating the input or reordering it', () => {
+    const input = [...RETIRED_FIXTURE_RULES]
+    const before = input.map((rule) => rule.id)
+    const active = activeRules(input)
+    const retired = retiredRules(input)
+    expect(active.map((rule) => rule.id)).toEqual([])
+    expect(retired.map((rule) => rule.id)).toEqual([RETIRED_RULE_ID])
+    expect(active.length + retired.length).toBe(input.length)
+    expect(input.map((rule) => rule.id)).toEqual(before)
+    expect(activeRules([])).toEqual([])
+    expect(retiredRules([])).toEqual([])
+  })
+
+  it('treats an absent `retired` field as active and resolves a retired id without deleting it', () => {
+    expect(ruleById('bugpilot/generic/todo-marker')?.retired).toBeUndefined()
+    expect(ruleByIdFrom(ANALYZER_RULES, 'bugpilot/generic/todo-marker')?.tier).toBe('pattern')
+    const resolved = ruleByIdFrom(RETIRED_FIXTURE_RULES, RETIRED_RULE_ID)
+    expect(resolved?.retired?.reason.length).toBeGreaterThan(0)
+    expect(resolved?.retired?.at).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
 })

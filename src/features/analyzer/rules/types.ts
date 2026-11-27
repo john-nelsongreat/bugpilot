@@ -28,6 +28,17 @@ export interface RuleHit {
   limitations?: string[]
 }
 
+/**
+ * Present once a rule has been retired. Retirement is soft on purpose: the rule keeps its identity
+ * so findings stored by an older report still resolve their rule, while the execution path stops
+ * running it. There is no way to express a hard delete.
+ */
+export interface RuleRetirement {
+  reason: string
+  /** ISO calendar date, `YYYY-MM-DD`. */
+  at: string
+}
+
 export interface AnalyzerRule {
   id: string
   title: string
@@ -35,6 +46,8 @@ export interface AnalyzerRule {
   severity: Severity
   languages: readonly SourceLanguage[]
   description: string
+  /** Absent means the rule is active. */
+  retired?: RuleRetirement
   check(file: RuleFile): RuleHit[]
   /**
    * Coverage reasons for a file this rule deliberately did not report on, routed to the

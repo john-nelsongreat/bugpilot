@@ -835,3 +835,22 @@ describe('export byte budget (P-3)', () => {
     }
   })
 })
+
+describe('AN-16 a stored finding from a retired rule still exports', () => {
+  it('carries the stored rule id and its evidence into the markdown and JSON exports', () => {
+    const stored = REPORT.findings[0]
+    if (!stored) throw new Error('the fixture report lost its finding')
+    const retiredReport: AnalyzerReport = {
+      ...REPORT,
+      findings: [{ ...stored, id: 'f-retired-1', ruleId: 'bugpilot/fixture/retired-demo' }],
+    }
+
+    const markdown = renderReportMarkdown(retiredReport)
+    expect(markdown).toContain('- Rule: `bugpilot/fixture/retired-demo`')
+    expect(markdown).toContain('<<<<<<< HEAD')
+
+    const json = JSON.parse(buildReportJson(retiredReport, true).text) as AnalyzerReport
+    expect(json.findings[0]?.ruleId).toBe('bugpilot/fixture/retired-demo')
+    expect(json.findings[0]?.evidence[0]?.quote).toBe('<<<<<<< HEAD')
+  })
+})

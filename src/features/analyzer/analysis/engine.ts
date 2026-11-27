@@ -1,5 +1,5 @@
 import type { ArchiveEntry } from '../archive/guard'
-import { ANALYZER_RULES } from '../rules/registry'
+import { ACTIVE_ANALYZER_RULES } from '../rules/registry'
 import { makeRuleFile } from '../rules/context'
 import type { AnalyzerRule } from '../rules/types'
 import type { AnalyzerFinding } from '../types'
@@ -158,7 +158,7 @@ export function analyzeEntries(
   options: AnalyzeEntriesOptions = {},
 ): AnalysisBatchResult {
   const limits: AnalysisLimits = { ...DEFAULT_ANALYSIS_LIMITS, ...options.limits }
-  const rules = options.rules ?? ANALYZER_RULES
+  const rules = options.rules ?? ACTIVE_ANALYZER_RULES
   const files: FileAnalysis[] = []
   let totalFindings = 0
 
