@@ -393,6 +393,131 @@
             "lineNumber": 9
           }
         ]
+      },
+      {
+        "ruleId": "bugpilot/yaml/duplicate-key",
+        "severity": "Medium",
+        "range": {
+          "startLine": 9,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 107
+        },
+        "message": "Duplicate key \"password\" in the same mapping; it was first defined on line 6",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "pa…nt [a credential-shaped value on this line was redacted]",
+            "lineNumber": 6
+          },
+          {
+            "source": "code snippet",
+            "label": "Line 9",
+            "quote": "password: \"Zt…2D\"  # ruleid: bugpilot/secret/credential-assignment, bugpilot/yaml/duplicate-key [a credential-shaped value on this line was redacted]",
+            "lineNumber": 9
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/yaml/duplicate-key",
+        "severity": "Medium",
+        "range": {
+          "startLine": 12,
+          "startColumn": 1,
+          "endLine": 12,
+          "endColumn": 102
+        },
+        "message": "Duplicate key \"password\" in the same mapping; it was first defined on line 6",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "pa…nt [a credential-shaped value on this line was redacted]",
+            "lineNumber": 6
+          },
+          {
+            "source": "code snippet",
+            "label": "Line 12",
+            "quote": "pa…ey [a credential-shaped value on this line was redacted]",
+            "lineNumber": 12
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/yaml/duplicate-key",
+        "severity": "Medium",
+        "range": {
+          "startLine": 13,
+          "startColumn": 1,
+          "endLine": 13,
+          "endColumn": 111
+        },
+        "message": "Duplicate key \"password\" in the same mapping; it was first defined on line 6",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "pa…nt [a credential-shaped value on this line was redacted]",
+            "lineNumber": 6
+          },
+          {
+            "source": "code snippet",
+            "label": "Line 13",
+            "quote": "pa…ey [a credential-shaped value on this line was redacted]",
+            "lineNumber": 13
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/yaml/duplicate-key",
+        "severity": "Medium",
+        "range": {
+          "startLine": 14,
+          "startColumn": 1,
+          "endLine": 14,
+          "endColumn": 116
+        },
+        "message": "Duplicate key \"password\" in the same mapping; it was first defined on line 6",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "pa…nt [a credential-shaped value on this line was redacted]",
+            "lineNumber": 6
+          },
+          {
+            "source": "code snippet",
+            "label": "Line 14",
+            "quote": "pa…ey [a credential-shaped value on this line was redacted]",
+            "lineNumber": 14
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/yaml/duplicate-key",
+        "severity": "Medium",
+        "range": {
+          "startLine": 15,
+          "startColumn": 1,
+          "endLine": 15,
+          "endColumn": 133
+        },
+        "message": "Duplicate key \"password\" in the same mapping; it was first defined on line 6",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "pa…nt [a credential-shaped value on this line was redacted]",
+            "lineNumber": 6
+          },
+          {
+            "source": "code snippet",
+            "label": "Line 15",
+            "quote": "pa…ey [a credential-shaped value on this line was redacted]",
+            "lineNumber": 15
+          }
+        ]
       }
     ]
   },
@@ -924,6 +1049,68 @@
     "findings": []
   },
   {
+    "file": "sql-unguarded-write.sql",
+    "findings": [
+      {
+        "ruleId": "bugpilot/sql/unguarded-write",
+        "severity": "High",
+        "range": {
+          "startLine": 4,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 67
+        },
+        "message": "DELETE statement has no WHERE clause guarding it",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 4",
+            "quote": "DELETE FROM audit_events;  -- ruleid: bugpilot/sql/unguarded-write",
+            "lineNumber": 4
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/sql/unguarded-write",
+        "severity": "High",
+        "range": {
+          "startLine": 6,
+          "startColumn": 1,
+          "endLine": 6,
+          "endColumn": 74
+        },
+        "message": "UPDATE statement has no WHERE clause guarding it",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "UPDATE accounts SET balance = 0;  -- ruleid: bugpilot/sql/unguarded-write",
+            "lineNumber": 6
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/sql/unguarded-write",
+        "severity": "High",
+        "range": {
+          "startLine": 9,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 141
+        },
+        "message": "UPDATE statement has no WHERE clause guarding it",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 9",
+            "quote": "UPDATE accounts SET total = (SELECT SUM(amount) FROM orders WHERE orders.account_id = accounts.id);  -- ruleid: bugpilot/sql/unguarded-write",
+            "lineNumber": 9
+          }
+        ]
+      }
+    ]
+  },
+  {
     "file": "todo-marker.py",
     "findings": [
       {
@@ -980,6 +1167,36 @@
             "label": "Line 3",
             "quote": "# HACK keep the old column readable for one release  ruleid: bugpilot/generic/todo-marker",
             "lineNumber": 3
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "yaml-duplicate-key.yaml",
+    "findings": [
+      {
+        "ruleId": "bugpilot/yaml/duplicate-key",
+        "severity": "Medium",
+        "range": {
+          "startLine": 6,
+          "startColumn": 1,
+          "endLine": 6,
+          "endColumn": 52
+        },
+        "message": "Duplicate key \"port\" in the same mapping; it was first defined on line 5",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 5",
+            "quote": "  port: 8080",
+            "lineNumber": 5
+          },
+          {
+            "source": "code snippet",
+            "label": "Line 6",
+            "quote": "  port: 8081  # ruleid: bugpilot/yaml/duplicate-key",
+            "lineNumber": 6
           }
         ]
       }

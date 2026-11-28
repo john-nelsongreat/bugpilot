@@ -1,0 +1,19 @@
+# AN-18 s2 YAML duplicate-key fixture: a same-level duplicate fires; nesting, sequences and comments stay quiet.
+name: top-level
+service:
+  name: api  # ok: bugpilot/yaml/duplicate-key
+  port: 8080
+  port: 8081  # ruleid: bugpilot/yaml/duplicate-key
+  host: localhost
+worker:
+  name: background
+  nested:
+    name: deeper  # ok: bugpilot/yaml/duplicate-key
+items:
+  - name: first
+    port: 1  # ok: bugpilot/yaml/duplicate-key
+  - name: second
+    port: 2  # ok: bugpilot/yaml/duplicate-key
+# Benign: comment-only lines that look like keys are never keys.
+# port: 9999
+# name: fake
