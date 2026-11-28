@@ -5,4 +5,5 @@
  */
 export const AST_SUPERSEDES: Readonly<Record<string, string>> = {
   'bugpilot/ast/empty-catch': 'bugpilot/generic/empty-catch',
+  'bugpilot/ast/python-bare-except': 'bugpilot/generic/python-bare-except',
 }

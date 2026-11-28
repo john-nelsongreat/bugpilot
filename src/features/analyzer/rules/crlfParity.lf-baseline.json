@@ -230,6 +230,30 @@
     "findings": []
   },
   {
+    "file": "python-bare-except.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/generic/python-bare-except",
+        "severity": "Medium",
+        "range": {
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 59
+        },
+        "message": "Bare `except:` whose only body is a comment.",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 8",
+            "quote": "    except:  # ruleid: bugpilot/generic/python-bare-except",
+            "lineNumber": 8
+          }
+        ]
+      }
+    ]
+  },
+  {
     "file": "secret-bare-text.conf",
     "findings": [
       {

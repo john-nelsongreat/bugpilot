@@ -9,6 +9,7 @@ import { makeFinding } from './finding'
 import { analyzeUpload, type AnalyzeUploadOptions } from './session'
 import { ENGINES_NOT_RUN_REASON } from './coverage'
 import { ENGINES_UNAVAILABLE_MESSAGE } from '../engines/featureProbe'
+import { AST_SUPERSEDES } from '../engines/supersede'
 import type { EngineClient, EngineRunOptions, EngineRunOutcome } from '../engines/engineClient'
 import type { EngineFileResult, EngineHit } from '../engines/protocol'
 
@@ -230,6 +231,42 @@ describe('analysis session deep pass', () => {
 
     const rules = result.report?.findings.filter((item) => item.file === 'app.py').map((item) => item.ruleId)
     expect(rules).toEqual(['bugpilot/ast/empty-catch'])
+    const coverage = result.report?.coverage.find((item) => item.file === 'app.py')
+    expect(coverage?.notes.join(' ')).toContain('replaced by the syntax-tree result for the same line')
+  })
+
+  it('replaces the bare-except pattern match through AST_SUPERSEDES, leaving one finding', async () => {
+    // AN-18: the new pattern rule is the fallback for the case the AST can also see. Where the deep
+    // pass runs, the tree-sitter result must win on the same line; the mapping is the mechanism.
+    expect(AST_SUPERSEDES['bugpilot/ast/python-bare-except']).toBe('bugpilot/generic/python-bare-except')
+    const entries = [entry('app.py', 'try:\n    x = 1\nexcept:\n    # only a comment\n')]
+    const engine = fakeEngineClient(
+      outcome(),
+      [
+        {
+          file: 'app.py',
+          hits: [engineHit({ ruleId: 'bugpilot/ast/python-bare-except', startLine: 3 })],
+          enginesRan: ['tree-sitter'],
+          parse: 'parsed',
+          notes: [],
+        },
+      ],
+    )
+
+    const result = await analyzeUpload(
+      { kind: 'files', sources: [] },
+      options({ engines: 'approved' }),
+      {
+        readLoose: async () => readResult(entries),
+        analyzer: fakeAnalyzer([
+          analysis('app.py', [patternFinding('app.py', 'bugpilot/generic/python-bare-except', 3)]),
+        ]),
+        createEngineClient: async () => engine.client,
+      },
+    )
+
+    const rules = result.report?.findings.filter((item) => item.file === 'app.py').map((item) => item.ruleId)
+    expect(rules).toEqual(['bugpilot/ast/python-bare-except'])
     const coverage = result.report?.coverage.find((item) => item.file === 'app.py')
     expect(coverage?.notes.join(' ')).toContain('replaced by the syntax-tree result for the same line')
   })

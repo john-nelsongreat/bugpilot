@@ -54,6 +54,7 @@ describe('analyzer rule registry', () => {
     const python = rulesForLanguage('python').map((rule) => rule.id)
     expect(python).toContain('bugpilot/secret/aws-access-key')
     expect(python).toContain('bugpilot/generic/empty-catch')
+    expect(python).toContain('bugpilot/generic/python-bare-except')
     expect(python).not.toContain('bugpilot/syntax/json')
 
     const json = rulesForLanguage('json').map((rule) => rule.id)

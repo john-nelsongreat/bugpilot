@@ -431,6 +431,88 @@ const emptyCatchRule: AnalyzerRule = {
   },
 }
 
+const PYTHON_BARE_EXCEPT = /^([ \t]*)except[ \t]*:(.*)$/
+
+/**
+ * AN-18 slice 1. A bare `except:` whose body is only a comment used to fall through every pattern-tier
+ * arm: `empty-catch` reads the body and reports only `pass`/`...` (its own stated limitation), and the
+ * tree-sitter `python-bare-except` query is unavailable wherever the deep pass is not wired. The pattern
+ * tier — the documented fallback — therefore missed exactly the handler a reader is most likely to
+ * assume was reviewed, because it carries a comment. This rule owns that hole and nothing else: a typed
+ * `except ValueError:` body that is only a comment stays silent (there the comment is the fix, and the
+ * type narrows what is caught), and a `pass`/`...` body stays `empty-catch`'s so one line is never
+ * reported twice at the pattern tier.
+ */
+const pythonBareExceptRule: AnalyzerRule = {
+  id: 'bugpilot/generic/python-bare-except',
+  title: 'Bare except guarded only by a comment',
+  tier: 'pattern',
+  severity: 'Medium',
+  languages: ['python'] as readonly SourceLanguage[],
+  description:
+    'Finds a bare Python `except:` whose body is only a comment, which catches every exception while reading as reviewed.',
+  check: (file) => {
+    if (file.language !== 'python') return []
+    const hits: RuleHit[] = []
+    for (let index = 0; index < file.lines.length && hits.length < MAX_RULE_HITS; index += 1) {
+      const line = logicalLine(file.lines[index])
+      const match = PYTHON_BARE_EXCEPT.exec(line)
+      if (!match) continue
+      const rest = match[2].trim()
+      // Body on the `except:` line itself: `pass`/`...` is empty-catch's, any other statement is a body.
+      if (rest !== '' && !rest.startsWith('#')) continue
+      const handlerIndent = match[1].length
+      let sawComment = false
+      let sawStatement = false
+      for (let next = index + 1; next < file.lines.length; next += 1) {
+        const body = logicalLine(file.lines[next])
+        if (body.trim() === '') continue
+        const bodyIndent = /^[ \t]*/.exec(body)?.[0].length ?? 0
+        if (bodyIndent <= handlerIndent) break
+        if (/^[ \t]*#/.test(body)) {
+          sawComment = true
+          continue
+        }
+        sawStatement = true
+        break
+      }
+      // A comment-only body is the miss; no body at all is a syntax error elsewhere, and a statement
+      // body (including `pass`) is either legal handling or empty-catch's finding.
+      if (!sawComment || sawStatement) continue
+      hits.push({
+        range: rangeForLine(index, line),
+        message: 'Bare `except:` whose only body is a comment.',
+        explanation:
+          'The handler has no exception type, so it matches every exception that reaches it, including KeyboardInterrupt, SystemExit and a misspelled name. Its body is a comment, so it does nothing beyond recording an intention; the comment is not a substitute for narrowing what is caught.',
+        confidence: {
+          level: 'high',
+          reason: 'Both the untyped `except:` and the comment-only body are read from the lines themselves, not inferred.',
+        },
+        evidence: evidenceFor(file, index),
+        fix: {
+          explanation:
+            'Name the exception types the calls inside the `try` can raise, keeping the comment as the reason it is safe to continue. A deliberate outermost safety net should catch `Exception` and say so.',
+          whereItMayApply: 'A bare `except:` whose body is only a comment.',
+          exampleCode: '',
+          riskClass: 'needs-review',
+          riskReason: 'Narrowing an exception handler changes which failures it catches, so it needs a person to read the surrounding code.',
+        },
+        verificationSteps: [
+          'Read the calls inside the `try` and list the exception types they can raise.',
+          'Replace the bare `except:` with those types, keeping the comment as the reason.',
+          'Run the tests that exercise the failure path and re-run the analysis.',
+        ],
+        limitations: [
+          'Only a bare `except:` with a comment-only body is reported. A `pass` or `...` body is reported by `bugpilot/generic/empty-catch`, and this rule stays silent on it so one handler is not reported twice at the pattern tier.',
+          'A typed handler (`except ValueError:`) whose body is only a comment is not reported: the comment is the documented fix and the type narrows what is caught.',
+          'A handler whose body contains any indented statement is outside this rule.',
+        ],
+      })
+    }
+    return hits
+  },
+}
+
 const HTTP_URL = /\bhttp:\/\/[^\s"'`<>)\]}]+/gi
 const MAX_HTTP_HITS = 10
 
@@ -579,5 +661,6 @@ export const genericRules: readonly AnalyzerRule[] = [
   longLineRule,
   largeFileRule,
   emptyCatchRule,
+  pythonBareExceptRule,
   insecureHttpRule,
 ]

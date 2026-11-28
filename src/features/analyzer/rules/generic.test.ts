@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { detectLanguage } from '../archive/classify'
 import { buildLineStarts } from './context'
-import { ruleById } from './registry'
+import { ruleById, rulesForLanguage } from './registry'
 import type { RuleFile } from './types'
 
 function makeFile(path: string, text: string): RuleFile {
@@ -184,6 +184,56 @@ describe('generic rule: empty error handler', () => {
     expect(hits(id, 'src/app.js', 'try { run() } catch (error) { log(error) }\n')).toHaveLength(0)
     expect(hits(id, 'src/app.js', 'try { run() } catch (error) { /* ignored on purpose */ }\n')).toHaveLength(0)
     expect(hits(id, 'src/app.js', 'The catch block should never be empty.\n')).toHaveLength(0)
+  })
+})
+
+describe('generic rule: bare except guarded only by a comment', () => {
+  const id = 'bugpilot/generic/python-bare-except'
+
+  it('fires on a bare except whose whole body is a comment', () => {
+    const text = ['def persist(raw):', '    try:', '        store(raw)', '    except:', '        # retries own this', '        # nothing to do'].join('\n')
+    const [hit] = hits(id, 'src/app.py', text)
+    expect(hit.message).toMatch(/Bare `except:`/)
+    expect(hit.range.startLine).toBe(4)
+    expect(hit.severity ?? 'Medium').toBe('Medium')
+  })
+
+  it('fires when the comment is written beside the bare except', () => {
+    const text = 'try:\n    store(raw)\nexcept:  # deliberate\nexcept_note = None\n'
+    expect(hits(id, 'src/app.py', text)).toHaveLength(0)
+    const commented = 'try:\n    store(raw)\nexcept:  # deliberate\n    # the retry owns recovery\n'
+    const [hit] = hits(id, 'src/app.py', commented)
+    expect(hit.range.startLine).toBe(3)
+  })
+
+  it('leaves a typed handler alone even when its body is only a comment', () => {
+    expect(hits(id, 'src/app.py', 'try:\n    store(raw)\nexcept ValueError:\n    # documented fix\n')).toHaveLength(0)
+  })
+
+  it('leaves a pass or ellipsis body to the empty-handler rule', () => {
+    expect(hits(id, 'src/app.py', 'try:\n    store(raw)\nexcept:\n    pass\n')).toHaveLength(0)
+    expect(hits(id, 'src/app.py', 'try:\n    store(raw)\nexcept: ...\n')).toHaveLength(0)
+    // A comment before the statement is still a statement body, so this rule stays quiet; empty-catch
+    // also stays quiet here because it reads the first body line, which is the comment.
+    expect(hits(id, 'src/app.py', 'try:\n    store(raw)\nexcept:\n    # note\n    pass\n')).toHaveLength(0)
+  })
+
+  it('does not fire on a statement body, an empty body, or another language', () => {
+    expect(hits(id, 'src/app.py', 'try:\n    store(raw)\nexcept:\n    retry(raw)\n')).toHaveLength(0)
+    expect(hits(id, 'src/app.py', 'try:\n    store(raw)\nexcept:\n\nretry(raw)\n')).toHaveLength(0)
+    expect(hits(id, 'src/app.js', 'try { run() } catch {}\n')).toHaveLength(0)
+  })
+
+  it('stops the comment scan at the first line that is not deeper-indented', () => {
+    const text = 'try:\n    store(raw)\nexcept:\n    # deeper comment\nretry(raw)\n'
+    expect(hits(id, 'src/app.py', text)).toHaveLength(1)
+    const dedentedComment = 'try:\n    store(raw)\nexcept:\n# at handler indent, not the body\nretry(raw)\n'
+    expect(hits(id, 'src/app.py', dedentedComment)).toHaveLength(0)
+  })
+
+  it('is selected for Python by the registry, so the pattern tier runs it without the deep pass', () => {
+    expect(rulesForLanguage('python').map((rule) => rule.id)).toContain(id)
+    expect(ruleById(id)?.tier).toBe('pattern')
   })
 })
 
