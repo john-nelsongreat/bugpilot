@@ -3212,7 +3212,7 @@ export const javascriptNpmErrorRule: DiagnosticRule = {
     const networkRequest =
       /^network request to (\S+) failed, reason: (.+)$/.exec(rest)
     const lifecycleScript =
-      /^Failed at the (?:\S+@\S+\s+)?(\S+) script\.$/.exec(rest)
+      /^Failed at the (?:\S{1,300}@\S+\s+)?(\S+) script\.$/.exec(rest)
     const errnoLine = /^errno\s+(-?\d+)$/.exec(rest)
 
     if (codeLine) {

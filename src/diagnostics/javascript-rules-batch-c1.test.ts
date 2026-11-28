@@ -990,6 +990,21 @@ describe('npm error rule', () => {
     expect(['low', 'medium']).toContain(result.confidence.level)
   })
 
+  it('lets a package name past the 300-character bound fall through instead of re-walking it', () => {
+    const pastBound = run(`npm ERR! Failed at the ${'p'.repeat(400)}@1.0.0 build script.`)
+    expect(
+      pastBound.category,
+      'a 400-character name before the `@` still classified — that run is the one AN-21b bounded in the unanchored ' +
+        'twin, and an unbounded `\\S+@` there re-walks every start offset for a successor it never reaches',
+    ).toBe('unrecognized')
+    expect(pastBound.matchedSignature).toBeNull()
+
+    const sample = run('npm ERR! Failed at the bugpilot@1.0.0 build script.')
+    expect(sample.category).toBe('npm-error')
+    expect(sample.matchedSignature).toBe('npm ERR! Failed at the <script> script.')
+    expect(sample.likelyCause).toContain('build')
+  })
+
   it('reports ELIFECYCLE for the npm 6 to 8 lifecycle block', () => {
     const result = run(ELIFECYCLE_NPM8_ONLY)
 
