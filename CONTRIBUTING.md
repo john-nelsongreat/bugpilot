@@ -40,6 +40,12 @@ intentionally runs no CI: a task branch is never consumed, only `main` is, so ev
 adjudicated by the CI run its merge fires. Extending the push triggers to task branches would duplicate
 the implementer's local gates and invite a branch run to be misread as the merge gate.
 
+Action references in the workflow files are pinned to full commit SHAs instead of mutable version tags, so an
+upstream release cannot silently change what a run executes. `.github/dependabot.yml` maintains those pins: when a
+pinned action or dependency gains a release, Dependabot opens a pull request, and the merge run against `main` is
+where that version change is exercised. Dependabot is configured by that file; a real scheduled pull request is what
+proves it is working, and the first one may need a maintainer to approve the workflow run before CI executes on it.
+
 ## 5. Rule-change bar
 
 A change to an analyzer rule — a new rule, a pattern widened or narrowed, a caveat edit, a retirement —
