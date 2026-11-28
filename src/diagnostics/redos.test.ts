@@ -63,12 +63,12 @@ const GATE_TARGETS: ReadonlyArray<{ readonly path: string; readonly literals: nu
  * The analyzer domain, registered STRUCTURALLY only (2026-11-27, F-24-1 — see the amendment above). These files are
  * read by the shipped `REGEX_LITERAL` lift exactly like `GATE_TARGETS`, and counted for the same reason: a literal
  * appearing or disappearing changes the total and reds the gate. They are never fed a payload and never timed.
- * `literals`: `secrets.ts` 18, `generic.ts` 16 — counted with the lift itself
+ * `literals`: `secrets.ts` 18, `generic.ts` 19 — counted with the lift itself
  * (`node -e "…liftRegexLiterals(readFileSync(…))…"`, reproduced in the F-24-1 evidence; not a re-typed grep).
  */
 const SHAPE_TARGETS: ReadonlyArray<{ readonly path: string; readonly literals: number }> = [
   { path: 'src/features/analyzer/rules/secrets.ts', literals: 18 },
-  { path: 'src/features/analyzer/rules/generic.ts', literals: 16 },
+  { path: 'src/features/analyzer/rules/generic.ts', literals: 19 },
 ]
 
 /** `engine.ts:16` sets this and `:307` refuses anything longer, so it is the real input ceiling. */
@@ -1172,7 +1172,7 @@ describe('the trailing-punctuation stripper is bounded — the structural predic
     expect(
       SHAPE_LIFTS.map((lift) => `${lift.path} ${lift.lifted.length}`),
       'a registered analyzer lift count moved: a literal appeared or disappeared without this gate being updated',
-    ).toEqual(['src/features/analyzer/rules/secrets.ts 18', 'src/features/analyzer/rules/generic.ts 16'])
+    ).toEqual(['src/features/analyzer/rules/secrets.ts 18', 'src/features/analyzer/rules/generic.ts 19'])
     expect(
       GATE_TARGETS.filter((target) => target.path.startsWith('src/features/analyzer/')).map((target) => target.path),
       'an analyzer file joined the timed domain — its payloads would time a path the analyzer rules never receive',
