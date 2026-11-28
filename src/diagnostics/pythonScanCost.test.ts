@@ -8,8 +8,9 @@ import { pythonRules } from './rules/python'
 
 /**
  * AN-23 Slice 23A: the ReDoS gate lifted engine.ts, neutral.ts and javascript.ts, and the same unbounded shapes live
- * in rules/python.ts — `object of type .+ has no len` (line 19) and `index .+ is out of bounds` (line 32) — which the
- * gate never read (a census of its own `REGEX_LITERAL` found 36 literals in that file and three shipped floors
+ * in rules/python.ts — `object of type .+ has no len`, now `python.ts#object-of-type-bounded`, and
+ * `index .+ is out of bounds`, now `python.ts#index-out-of-bounds-bounded` — which the gate never read (a census of
+ * its own `REGEX_LITERAL` found 36 literals in that file and three shipped floors
  * reproducing at 40 / 24 / 83). Python-tagged rules run against any paste: `LANGUAGE_RULES` is a language *tag*
  * filter and the python rules come first, and a rule receives whole lines with no per-line cap, so the cost is
  * reachable from a JavaScript paste. Attribution was measured, not assumed: on a 20,000-character repeated-trigger
@@ -23,9 +24,10 @@ import { pythonRules } from './rules/python'
  * Payload shape matters, and the single-prefix forms alone cannot show the class: `object of type ` + a long run
  * contains exactly one trigger occurrence, so the unbounded atom walks to the end once — linear by construction
  * (measured r ≈ 2.0). The quadratic shape is the one AN-21 measured (`an21-quadratic-growth.log`): the trigger
- * repeated, so every start offset walks to the end. Both families are timed and printed; sites 44 and 46 are
- * structurally linear (`\S+` cannot cross the space that ends its own trigger, and `\s+` before a required `':'`
- * fails at the next non-space) and are expected to stay under the boundary.
+ * repeated, so every start offset walks to the end. Both families are timed and printed; the
+ * `python.ts#missing-after-argument-list` and `python.ts#expected-colon-bounded` sites are structurally linear
+ * (`\S+` cannot cross the space that ends its own trigger, and `\s+` before a required `':'` fails at the next
+ * non-space) and are expected to stay under the boundary.
  *
  * The verdict is a site's curvature c = (t(20,000) / t(5,000)) / 4: cost that grows linearly with the input reads
  * c ≈ 1, and cost that squares reads c ≈ 4. The middle arm cancels out of that product, which is why it is the
@@ -41,6 +43,12 @@ import { pythonRules } from './rules/python'
 const QUADRATIC_BOUNDARY = 3
 const ATTEMPTS = 5
 const GROWTH_ARM_ENFORCED = process.env.CI !== 'true'
+
+/**
+ * The subject of the self-census below: a `file.ts` followed by a colon and digits is a line number, and a line number
+ * is worth nothing after an unrelated insert. Sites in this file are named `file.ts#needle` instead.
+ */
+const POSITIONAL_LABEL = /\.ts:\d+/g
 
 /** `MAX_ERROR_TEXT_LENGTH` is 20,000 and the gate's ladder pairs 10,000 with it; 5,000 is the third rung. */
 const LENGTHS = [5_000, 10_000, 20_000] as const
@@ -71,49 +79,49 @@ const repeatedAfter = (prefix: string, unit: string) => prefixed(prefix, repeatT
 
 const PYTHON_SITES: readonly SiteFamily[] = [
   {
-    site: 'python.ts:19',
+    site: 'python.ts#object-of-type-bounded',
     family: 'single prefix + run',
     ruleId: 'python.type-error',
     build: prefixed('TypeError: object of type ', (count) => 'x'.repeat(count)),
   },
   {
-    site: 'python.ts:19',
+    site: 'python.ts#object-of-type-bounded',
     family: 'repeated trigger',
     ruleId: 'python.type-error',
     build: repeatedAfter('TypeError: ', 'object of type '),
   },
   {
-    site: 'python.ts:32',
+    site: 'python.ts#index-out-of-bounds-bounded',
     family: 'single prefix + run',
     ruleId: 'python.index-error',
     build: prefixed('IndexError: index ', (count) => 'y'.repeat(count)),
   },
   {
-    site: 'python.ts:32',
+    site: 'python.ts#index-out-of-bounds-bounded',
     family: 'repeated trigger',
     ruleId: 'python.index-error',
     build: repeatedAfter('IndexError: ', 'index '),
   },
   {
-    site: 'python.ts:44',
+    site: 'python.ts#missing-after-argument-list',
     family: 'single prefix + run',
     ruleId: 'python.syntax-error',
     build: prefixed('SyntaxError: missing ', (count) => 'z'.repeat(count)),
   },
   {
-    site: 'python.ts:44',
+    site: 'python.ts#missing-after-argument-list',
     family: 'repeated trigger',
     ruleId: 'python.syntax-error',
     build: repeatedAfter('SyntaxError: ', 'missing '),
   },
   {
-    site: 'python.ts:46',
+    site: 'python.ts#expected-colon-bounded',
     family: 'single prefix + spaces',
     ruleId: 'python.syntax-error',
     build: prefixed('SyntaxError: expected', (count) => ' '.repeat(count)),
   },
   {
-    site: 'python.ts:46',
+    site: 'python.ts#expected-colon-bounded',
     family: 'repeated trigger',
     ruleId: 'python.syntax-error',
     build: repeatedAfter('SyntaxError: ', 'expected '),
@@ -273,15 +281,27 @@ describe('the python rules charge no site a quadratic multiple for a doubled lin
 
   it('holds the chosen cost boundary on the bounded atoms: past 300 characters the atom does not span', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/diagnostics/rules/python.ts'), 'utf8')
-    expect(source, 'python.ts:19 must carry the bounded form of the type-error atom').toContain(
+    expect(source, 'python.ts#object-of-type-bounded must carry the bounded form of the type-error atom').toContain(
       'object of type .{1,300} has no len',
     )
-    expect(source, 'python.ts:32 must carry the bounded form of the index atom').toContain('index .{1,300} is out of bounds')
+    expect(source, 'python.ts#index-out-of-bounds-bounded must carry the bounded form of the index atom').toContain(
+      'index .{1,300} is out of bounds',
+    )
     // The boundary is observable at the product level too: a 400-character type name is past the shipped bound and
-    // reads generic. This is the cost boundary the slice chooses (the same 300 the file already caps quoted paths
-    // at, lines 35 and 39, and the javascript twin at javascript.ts:18), not a regression to be discovered later.
+    // reads generic. This is the cost boundary the slice chooses, not a regression to be discovered later — it is the
+    // same 300 that caps the quoted path in the FILE_NOT_FOUND and PERMISSION_ERROR atoms, whose shape is
+    // `([^'"]{1,300})` in both, and whose javascript twin is `javascript.ts#object-of-type-bounded-twin`.
     const pastBound = ruleOrThrow('python.type-error').match(`TypeError: object of type ${'m'.repeat(400)} has no len()`)
     expect(pastBound?.specificity, 'a 400-character middle unexpectedly spanned the {1,300} atom').toBe('generic')
     expect(pastBound?.signature).toBe('TypeError: <unclassified type problem>')
+  })
+
+  it('names every site by atom, never by line number, in its own source', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/diagnostics/pythonScanCost.test.ts'), 'utf8')
+    expect(
+      source.match(POSITIONAL_LABEL) ?? [],
+      'a site in this file is labelled by its line number in the rules file, and that number moves whenever anything ' +
+        'unrelated is inserted above it — the census is the reason every site here carries a `#needle` locator instead',
+    ).toEqual([])
   })
 })
