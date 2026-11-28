@@ -2,6 +2,7 @@ import type { SourceLanguage } from '../archive/classify'
 import { genericRules } from './generic'
 import { jsonSyntaxRule } from './json'
 import { secretRules } from './secrets'
+import { sqlRules, yamlRules } from './sqlYaml'
 import { trojanSourceRules } from './trojanSource'
 import type { AnalyzerRule } from './types'
 
@@ -15,6 +16,8 @@ export const ANALYZER_RULES: readonly AnalyzerRule[] = [
   ...genericRules,
   ...secretRules,
   jsonSyntaxRule,
+  ...sqlRules,
+  ...yamlRules,
   ...trojanSourceRules,
 ]
 
