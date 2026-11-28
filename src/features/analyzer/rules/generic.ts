@@ -373,7 +373,7 @@ const emptyCatchRule: AnalyzerRule = {
           'Run the tests that exercise the failure path.',
         ],
         limitations: [
-          'Only literally empty blocks are found. A handler that contains a comment or a single no-op statement is not reported.',
+          'This rule reports only literally empty blocks. A handler that contains a comment or a single no-op statement is not reported by this rule; a Python bare `except:` whose body is only a comment is reported by `bugpilot/generic/python-bare-except` instead.',
           'A Go one-line error check is recognised only when the condition from "if" to the final "err" fits within 96 characters, with at most eight whitespace characters treated as the separator after "if".',
         ],
       })
