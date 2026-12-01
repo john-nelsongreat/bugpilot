@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { timingFloorMs, timingFloorReport } from '../test/timingFloor'
@@ -63,13 +63,56 @@ const GATE_TARGETS: ReadonlyArray<{ readonly path: string; readonly literals: nu
  * The analyzer domain, registered STRUCTURALLY only (2026-11-27, F-24-1 — see the amendment above). These files are
  * read by the shipped `REGEX_LITERAL` lift exactly like `GATE_TARGETS`, and counted for the same reason: a literal
  * appearing or disappearing changes the total and reds the gate. They are never fed a payload and never timed.
- * `literals`: `secrets.ts` 18, `generic.ts` 19 — counted with the lift itself
- * (`node -e "…liftRegexLiterals(readFileSync(…))…"`, reproduced in the F-24-1 evidence; not a re-typed grep).
+ *
+ * OWNER GATE G5 (2026-12-01): the population below is DERIVED from the directory, but the counts stay pinned by hand.
+ * The old list named two files because those two were the ones measured quadratic (AN-24), which left the list itself
+ * unguarded: a third rules file could carry an unbounded run and never be read by this gate, because nothing checked
+ * which files were missing. Deriving the *population* closes that. Deriving the *counts* too would retire the guard —
+ * `lifted === lift()` can never fail — so every entry here is the number the lift printed when the pin was cut, and S1
+ * reds on any change. Fill a new entry with the count the gate prints, never with a number typed by hand.
+ *
+ * Widening the judged set found one offender on the first run: `json.ts:36` held `/\s+at position \d+.*$/i`, an
+ * unbounded digit run in front of an overlapping `.*$`, which the shipped `structuralFindings` predicate refuses. It
+ * is now `\d{1,12}` — above any byte offset a parser can report, and `.` already matched digits, so the stripped span
+ * is identical. That is the derivation doing its job, not a pre-existing failure being excused.
  */
-const SHAPE_TARGETS: ReadonlyArray<{ readonly path: string; readonly literals: number }> = [
-  { path: 'src/features/analyzer/rules/secrets.ts', literals: 18 },
-  { path: 'src/features/analyzer/rules/generic.ts', literals: 19 },
-]
+const ANALYZER_RULE_DIR = 'src/features/analyzer/rules'
+
+/** Every non-test module in the analyzer rules directory, in directory-sorted order. */
+const ANALYZER_RULE_POPULATION: readonly string[] = readdirSync(resolve(process.cwd(), ANALYZER_RULE_DIR))
+  .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+  .sort()
+  .map((name) => `${ANALYZER_RULE_DIR}/${name}`)
+
+const SHAPE_COUNT_PINS: Readonly<Record<string, number>> = {
+  'src/features/analyzer/rules/context.ts': 21,
+  'src/features/analyzer/rules/generic.ts': 19,
+  'src/features/analyzer/rules/json.ts': 6,
+  'src/features/analyzer/rules/notes.ts': 0,
+  'src/features/analyzer/rules/registry.ts': 0,
+  'src/features/analyzer/rules/secrets.ts': 18,
+  'src/features/analyzer/rules/sensitiveFiles.ts': 8,
+  'src/features/analyzer/rules/sqlYaml.ts': 2,
+  'src/features/analyzer/rules/trojanSource.ts': 6,
+  'src/features/analyzer/rules/types.ts': 0,
+}
+
+const SHAPE_TARGETS: ReadonlyArray<{ readonly path: string; readonly literals: number | undefined }> =
+  ANALYZER_RULE_POPULATION.map((path) => ({ path, literals: SHAPE_COUNT_PINS[path] }))
+
+/**
+ * The two ways the pinned table and the tree can disagree, as a pure function so the control arm in S0 can prove this
+ * comparison is capable of going red without editing the repository.
+ */
+function populationDiff(
+  derived: readonly string[],
+  pinned: readonly string[],
+): { readonly unregistered: string[]; readonly stale: string[] } {
+  return {
+    unregistered: derived.filter((path) => !pinned.includes(path)),
+    stale: pinned.filter((path) => !derived.includes(path)),
+  }
+}
 
 /** `engine.ts:16` sets this and `:307` refuses anything longer, so it is the real input ceiling. */
 const MAX_ERROR_TEXT_LENGTH = 20_000
@@ -970,10 +1013,35 @@ const JWT_SHAPE_LITERAL = SHAPE_LITERALS.find((literal) => literal.source.includ
 const GO_SHAPE_LITERAL = SHAPE_LITERALS.find((literal) => literal.source.includes('[^{\\n]'))
 
 describe('the analyzer domain is registered structurally — source-text shape, never timing', () => {
+  it('S0 population: the pinned table covers exactly the modules in the analyzer rules directory', () => {
+    const diff = populationDiff(ANALYZER_RULE_POPULATION, Object.keys(SHAPE_COUNT_PINS))
+    expect(
+      diff.unregistered,
+      'an analyzer rules module carries no pin: this gate never reads it, so an unbounded run added there stays ' +
+        'invisible. Add it with the literal count the S1 message prints (G5: the population is derived, the counts are not).',
+    ).toEqual([])
+    expect(
+      diff.stale,
+      'a pinned analyzer rules path is no longer in the directory: the gate is counting a file that does not exist.',
+    ).toEqual([])
+    expect(ANALYZER_RULE_POPULATION.length, 'positive control: the derived population must not be empty').toBeGreaterThan(0)
+  })
+
+  it('S0 control arm: the population comparison really does report both kinds of disagreement', () => {
+    expect(
+      populationDiff(['a.ts', 'b.ts'], ['a.ts']),
+      'a module missing from the pins was not reported — the coverage check asserts nothing',
+    ).toEqual({ unregistered: ['b.ts'], stale: [] })
+    expect(
+      populationDiff(['a.ts'], ['a.ts', 'gone.ts']),
+      'a pin naming a file that is no longer in the directory was not reported',
+    ).toEqual({ unregistered: [], stale: ['gone.ts'] })
+  })
+
   it('S1 counts: the shipped lift reads the pinned literal total from each registered file', () => {
-    const drift = SHAPE_LIFTS.filter((lift) => lift.lifted.length !== lift.expected).map(
-      (lift) => `${lift.path} lifted ${lift.lifted.length}, pinned ${lift.expected}`,
-    )
+    const drift = SHAPE_LIFTS.filter(
+      (lift) => lift.expected !== undefined && lift.lifted.length !== lift.expected,
+    ).map((lift) => `${lift.path} lifted ${lift.lifted.length}, pinned ${lift.expected}`)
     expect(
       drift,
       'an analyzer per-file lift count moved: a literal appeared or disappeared without this gate being updated in the ' +
@@ -1172,7 +1240,18 @@ describe('the trailing-punctuation stripper is bounded — the structural predic
     expect(
       SHAPE_LIFTS.map((lift) => `${lift.path} ${lift.lifted.length}`),
       'a registered analyzer lift count moved: a literal appeared or disappeared without this gate being updated',
-    ).toEqual(['src/features/analyzer/rules/secrets.ts 18', 'src/features/analyzer/rules/generic.ts 19'])
+    ).toEqual([
+      'src/features/analyzer/rules/context.ts 21',
+      'src/features/analyzer/rules/generic.ts 19',
+      'src/features/analyzer/rules/json.ts 6',
+      'src/features/analyzer/rules/notes.ts 0',
+      'src/features/analyzer/rules/registry.ts 0',
+      'src/features/analyzer/rules/secrets.ts 18',
+      'src/features/analyzer/rules/sensitiveFiles.ts 8',
+      'src/features/analyzer/rules/sqlYaml.ts 2',
+      'src/features/analyzer/rules/trojanSource.ts 6',
+      'src/features/analyzer/rules/types.ts 0',
+    ])
     expect(
       GATE_TARGETS.filter((target) => target.path.startsWith('src/features/analyzer/')).map((target) => target.path),
       'an analyzer file joined the timed domain — its payloads would time a path the analyzer rules never receive',
