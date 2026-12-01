@@ -37,7 +37,9 @@ honest about what it did not check. The rules below describe how this repository
 
 CI runs on push to `main` and on pull requests (`.github/workflows/ci.yml`), and a task-branch push
 intentionally runs no CI: a task branch is never consumed, only `main` is, so every landing is
-adjudicated by the CI run its merge fires. Extending the push triggers to task branches would duplicate
+adjudicated by the CI run its merge fires. Before the fast-forward, a landing is graded on its own pull-request run:
+the draft pull request names the expected aggregate in its body, and those digits are read back from the fetched log.
+Extending the push triggers to task branches would duplicate
 the implementer's local gates and invite a branch run to be misread as the merge gate.
 
 Action references in the workflow files are pinned to full commit SHAs instead of mutable version tags, so an
@@ -45,6 +47,13 @@ upstream release cannot silently change what a run executes. `.github/dependabot
 pinned action or dependency gains a release, Dependabot opens a pull request, and the merge run against `main` is
 where that version change is exercised. Dependabot is configured by that file; a real scheduled pull request is what
 proves it is working, and the first one may need a maintainer to approve the workflow run before CI executes on it.
+
+`Audit dependencies` runs `npm audit --audit-level=high` against the lockfile, so a high or critical advisory reddens the
+landing before the test and build minutes are spent. It reads the lockfile rather than
+`actions/dependency-review-action` because that action needs GitHub Advanced Security, which this plan does not carry.
+The gate carries no allowlist and no exception flag on purpose: an advisory with no fixed version stays red until the
+dependency is upgraded or dropped, and tolerating one is an owner decision recorded in the item's evidence, outside this
+repository. A commented-out step or an `--audit-level` change would hide the debt instead of naming it.
 
 ## 5. Rule-change bar
 
@@ -68,5 +77,6 @@ those suites' negative cases. The next rule change is the demonstration of this 
 
 ## 6. Tags and governance
 
-- Tags are owner-reserved; no seat creates or moves a tag.
+- Tags are owner-reserved. A seat creates a tag only under an express owner release naming tag creation, and the tag
+  message states that release beside the graded run it certifies.
 - Loop and audit evidence lives outside this repository and never enters a commit.

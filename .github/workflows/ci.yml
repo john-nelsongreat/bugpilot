@@ -33,6 +33,11 @@ jobs:
       - name: Install dependencies from the lockfile
         run: npm ci
 
+      - name: Audit dependencies
+        # actions/dependency-review-action needs GitHub Advanced Security, which this plan does not
+        # carry, so the advisory gate reads the lockfile here instead.
+        run: npm audit --audit-level=high
+
       - name: Lint
         run: npm run lint
 
