@@ -256,6 +256,46 @@
   line-height: 1.62;
 }
 
+.hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.hero-copy {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.hero-title {
+  max-width: 82ch;
+  margin-top: 0.35rem;
+  color: var(--ink);
+  font-size: clamp(1.15rem, 1.75vw, 1.55rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.hero-lede {
+  max-width: 68ch;
+  margin-top: 0.4rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
 .page-actions {
   display: flex;
   flex-wrap: wrap;

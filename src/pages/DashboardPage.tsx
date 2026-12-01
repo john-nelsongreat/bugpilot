@@ -33,6 +33,25 @@ export function DashboardPage() {
 
   return (
     <>
+      <div className="hero">
+        <div className="hero-copy">
+          <p className="eyebrow">Local-first triage</p>
+          <p className="hero-title">
+            Find, track and clear bugs without your code ever leaving this device.
+          </p>
+          <p className="hero-lede">
+            BugPilot runs the analyzer, Ruff and tree-sitter in your browser. No uploads.
+            No accounts.
+          </p>
+        </div>
+        <div className="hero-actions">
+          <Link to="/analyze" className="button button--primary">
+            Analyze a project
+            <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+
       <header className="page-head">
         <div>
           <p className="eyebrow">Local triage</p>
