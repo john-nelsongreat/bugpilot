@@ -120,6 +120,626 @@
     ]
   },
   {
+    "file": "js-dynamic-code-execution.js",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/dynamic-code-execution",
+        "severity": "High",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 76
+        },
+        "message": "eval() is called with an argument that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "  window.eval(source) // ruleid: bugpilot/javascript/dynamic-code-execution",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/dynamic-code-execution",
+        "severity": "High",
+        "range": {
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 103
+        },
+        "message": "new Function() is called with an argument that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 5",
+            "quote": "  const build = new Function('return ' + source) // ruleid: bugpilot/javascript/dynamic-code-execution",
+            "lineNumber": 5
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/dynamic-code-execution",
+        "severity": "High",
+        "range": {
+          "startLine": 11,
+          "startColumn": 1,
+          "endLine": 11,
+          "endColumn": 87
+        },
+        "message": "eval() is called with an argument that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 11",
+            "quote": "  window.eval(config.body + ';') // ruleid: bugpilot/javascript/dynamic-code-execution",
+            "lineNumber": 11
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/dynamic-code-execution",
+        "severity": "High",
+        "range": {
+          "startLine": 12,
+          "startColumn": 1,
+          "endLine": 12,
+          "endColumn": 82
+        },
+        "message": "new Function() is called with an argument that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 12",
+            "quote": "  new Function(config.body) // ruleid: bugpilot/javascript/dynamic-code-execution",
+            "lineNumber": 12
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-dynamic-code-execution.ts",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/dynamic-code-execution",
+        "severity": "High",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 76
+        },
+        "message": "eval() is called with an argument that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "  window.eval(source) // ruleid: bugpilot/javascript/dynamic-code-execution",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/dynamic-code-execution",
+        "severity": "High",
+        "range": {
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 103
+        },
+        "message": "new Function() is called with an argument that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 5",
+            "quote": "  const build = new Function('return ' + source) // ruleid: bugpilot/javascript/dynamic-code-execution",
+            "lineNumber": 5
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-inner-html-assignment.js",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/inner-html-assignment",
+        "severity": "High",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 83
+        },
+        "message": ".innerHTML is written with a value that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "  target.innerHTML = fragment // ruleid: bugpilot/javascript/inner-html-assignment",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/inner-html-assignment",
+        "severity": "High",
+        "range": {
+          "startLine": 11,
+          "startColumn": 1,
+          "endLine": 11,
+          "endColumn": 87
+        },
+        "message": ".innerHTML is written with a value that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 11",
+            "quote": "  target.innerHTML = 'a' + banner // ruleid: bugpilot/javascript/inner-html-assignment",
+            "lineNumber": 11
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/inner-html-assignment",
+        "severity": "High",
+        "range": {
+          "startLine": 12,
+          "startColumn": 1,
+          "endLine": 12,
+          "endColumn": 105
+        },
+        "message": ".outerHTML is written with a value that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 12",
+            "quote": "  target.outerHTML = `<section>${banner}</section>` // ruleid: bugpilot/javascript/inner-html-assignment",
+            "lineNumber": 12
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/inner-html-assignment",
+        "severity": "High",
+        "range": {
+          "startLine": 18,
+          "startColumn": 1,
+          "endLine": 18,
+          "endColumn": 80
+        },
+        "message": "document.write() is written with a value that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 18",
+            "quote": "  document.write(fragment) // ruleid: bugpilot/javascript/inner-html-assignment",
+            "lineNumber": 18
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/inner-html-assignment",
+        "severity": "High",
+        "range": {
+          "startLine": 20,
+          "startColumn": 1,
+          "endLine": 20,
+          "endColumn": 91
+        },
+        "message": "document.writeln() is written with a value that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 20",
+            "quote": "  document.writeln(fragment + '<br>') // ruleid: bugpilot/javascript/inner-html-assignment",
+            "lineNumber": 20
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-inner-html-assignment.ts",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/inner-html-assignment",
+        "severity": "High",
+        "range": {
+          "startLine": 9,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 83
+        },
+        "message": ".innerHTML is written with a value that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 9",
+            "quote": "  target.innerHTML = fragment // ruleid: bugpilot/javascript/inner-html-assignment",
+            "lineNumber": 9
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/inner-html-assignment",
+        "severity": "High",
+        "range": {
+          "startLine": 16,
+          "startColumn": 1,
+          "endLine": 16,
+          "endColumn": 79
+        },
+        "message": ".innerHTML is written with a value that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 16",
+            "quote": "  host.innerHTML = banner // ruleid: bugpilot/javascript/inner-html-assignment",
+            "lineNumber": 16
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/inner-html-assignment",
+        "severity": "High",
+        "range": {
+          "startLine": 17,
+          "startColumn": 1,
+          "endLine": 17,
+          "endColumn": 103
+        },
+        "message": ".outerHTML is written with a value that is not a static string literal",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 17",
+            "quote": "  host.outerHTML = `<section>${banner}</section>` // ruleid: bugpilot/javascript/inner-html-assignment",
+            "lineNumber": 17
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-post-message-wildcard-origin.js",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/post-message-wildcard-origin",
+        "severity": "High",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 95
+        },
+        "message": "postMessage is called with * as its target origin",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "  target.postMessage(payload, '*') // ruleid: bugpilot/javascript/post-message-wildcard-origin",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/post-message-wildcard-origin",
+        "severity": "High",
+        "range": {
+          "startLine": 10,
+          "startColumn": 1,
+          "endLine": 10,
+          "endColumn": 113
+        },
+        "message": "postMessage is called with a targetOrigin of *",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 10",
+            "quote": "  target.postMessage({ payload, targetOrigin: '*' }) // ruleid: bugpilot/javascript/post-message-wildcard-origin",
+            "lineNumber": 10
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-post-message-wildcard-origin.ts",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/post-message-wildcard-origin",
+        "severity": "High",
+        "range": {
+          "startLine": 7,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 95
+        },
+        "message": "postMessage is called with * as its target origin",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 7",
+            "quote": "  target.postMessage(payload, '*') // ruleid: bugpilot/javascript/post-message-wildcard-origin",
+            "lineNumber": 7
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/post-message-wildcard-origin",
+        "severity": "High",
+        "range": {
+          "startLine": 9,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 113
+        },
+        "message": "postMessage is called with a targetOrigin of *",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 9",
+            "quote": "  target.postMessage({ payload, targetOrigin: '*' }) // ruleid: bugpilot/javascript/post-message-wildcard-origin",
+            "lineNumber": 9
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-prototype-pollution-write.js",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/prototype-pollution-write",
+        "severity": "High",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 97
+        },
+        "message": "Write through the prototype chain: target.__proto__.polluted",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "  target['__proto__'].polluted = marker // ruleid: bugpilot/javascript/prototype-pollution-write",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/prototype-pollution-write",
+        "severity": "High",
+        "range": {
+          "startLine": 4,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 112
+        },
+        "message": "Write through the prototype chain: target.constructor.prototype.polluted",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 4",
+            "quote": "  target['constructor']['prototype'].polluted = marker // ruleid: bugpilot/javascript/prototype-pollution-write",
+            "lineNumber": 4
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/prototype-pollution-write",
+        "severity": "High",
+        "range": {
+          "startLine": 11,
+          "startColumn": 1,
+          "endLine": 11,
+          "endColumn": 92
+        },
+        "message": "Write through the prototype chain: host.__proto__.polluted",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 11",
+            "quote": "  host.__proto__.polluted = marker // ruleid: bugpilot/javascript/prototype-pollution-write",
+            "lineNumber": 11
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/prototype-pollution-write",
+        "severity": "High",
+        "range": {
+          "startLine": 12,
+          "startColumn": 1,
+          "endLine": 12,
+          "endColumn": 104
+        },
+        "message": "Write through the prototype chain: host.constructor.prototype.polluted",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 12",
+            "quote": "  host.constructor.prototype.polluted = marker // ruleid: bugpilot/javascript/prototype-pollution-write",
+            "lineNumber": 12
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-prototype-pollution-write.ts",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/prototype-pollution-write",
+        "severity": "High",
+        "range": {
+          "startLine": 7,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 97
+        },
+        "message": "Write through the prototype chain: target.__proto__.polluted",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 7",
+            "quote": "  target['__proto__'].polluted = marker // ruleid: bugpilot/javascript/prototype-pollution-write",
+            "lineNumber": 7
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/prototype-pollution-write",
+        "severity": "High",
+        "range": {
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 112
+        },
+        "message": "Write through the prototype chain: target.constructor.prototype.polluted",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 8",
+            "quote": "  target['constructor']['prototype'].polluted = marker // ruleid: bugpilot/javascript/prototype-pollution-write",
+            "lineNumber": 8
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-weak-random-for-secret.js",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/weak-random-for-secret",
+        "severity": "Medium",
+        "range": {
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 97
+        },
+        "message": "Math.random() is used to build token",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 3",
+            "quote": "  …et [a credential-shaped value on this line was redacted]",
+            "lineNumber": 3
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/weak-random-for-secret",
+        "severity": "Medium",
+        "range": {
+          "startLine": 13,
+          "startColumn": 1,
+          "endLine": 13,
+          "endColumn": 85
+        },
+        "message": "Math.random() is used to build nonce",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 13",
+            "quote": "  …et [a credential-shaped value on this line was redacted]",
+            "lineNumber": 13
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/weak-random-for-secret",
+        "severity": "Medium",
+        "range": {
+          "startLine": 14,
+          "startColumn": 1,
+          "endLine": 14,
+          "endColumn": 86
+        },
+        "message": "Math.random() is used to build apiKey",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 14",
+            "quote": "  …et [a credential-shaped value on this line was redacted]",
+            "lineNumber": 14
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/weak-random-for-secret",
+        "severity": "Medium",
+        "range": {
+          "startLine": 15,
+          "startColumn": 1,
+          "endLine": 15,
+          "endColumn": 90
+        },
+        "message": "Math.random() is used to build reset_code",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 15",
+            "quote": "  …et [a credential-shaped value on this line was redacted]",
+            "lineNumber": 15
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "js-weak-random-for-secret.ts",
+    "findings": [
+      {
+        "ruleId": "bugpilot/javascript/weak-random-for-secret",
+        "severity": "Medium",
+        "range": {
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 97
+        },
+        "message": "Math.random() is used to build token",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 8",
+            "quote": "  …et [a credential-shaped value on this line was redacted]",
+            "lineNumber": 8
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/javascript/weak-random-for-secret",
+        "severity": "Medium",
+        "range": {
+          "startLine": 18,
+          "startColumn": 1,
+          "endLine": 18,
+          "endColumn": 85
+        },
+        "message": "Math.random() is used to build nonce",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 18",
+            "quote": "  …et [a credential-shaped value on this line was redacted]",
+            "lineNumber": 18
+          }
+        ]
+      }
+    ]
+  },
+  {
     "file": "jsonc-ok.json",
     "findings": []
   },
@@ -248,6 +868,49 @@
             "label": "Line 8",
             "quote": "    except:  # ruleid: bugpilot/generic/python-bare-except",
             "lineNumber": 8
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "file": "python-subprocess-shell-true.py",
+    "findings": [
+      {
+        "ruleId": "bugpilot/python/subprocess-shell-true",
+        "severity": "High",
+        "range": {
+          "startLine": 10,
+          "startColumn": 1,
+          "endLine": 10,
+          "endColumn": 96
+        },
+        "message": "shell=True passes the command to a shell, which interprets its metacharacters",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 10",
+            "quote": "    return subprocess.run(command, shell=True)  # ruleid: bugpilot/python/subprocess-shell-true",
+            "lineNumber": 10
+          }
+        ]
+      },
+      {
+        "ruleId": "bugpilot/python/subprocess-shell-true",
+        "severity": "High",
+        "range": {
+          "startLine": 14,
+          "startColumn": 1,
+          "endLine": 14,
+          "endColumn": 110
+        },
+        "message": "shell=True passes the command to a shell, which interprets its metacharacters",
+        "evidence": [
+          {
+            "source": "code snippet",
+            "label": "Line 14",
+            "quote": "    return subprocess.call(command, shell=True, check=False)  # ruleid: bugpilot/python/subprocess-shell-true",
+            "lineNumber": 14
           }
         ]
       }

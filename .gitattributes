@@ -1,3 +1,44 @@
-# One line, one path: this fixture's byte mix is the thing under test, so git must not
-# normalise it. `core.autocrlf=true` would otherwise rewrite it to a single style on checkout.
+# One line, one path. The analyzer fixtures are input bytes a rule is measured against, so Git
+# must not normalise them: with core.autocrlf=true an unpinned LF file arrives in the worktree as
+# CRLF on some machines and stays LF on others, which feeds the analyzer different bytes than CI
+# reads for the same commit. `-text` disables the conversion, so checkout bytes equal blob bytes.
+# src/features/analyzer/rules/fixtureEolPin.test.ts fails if a fixture below is missing a line.
+
+src/features/analyzer/cli/fixtures/sample.go -text
+src/features/analyzer/cli/fixtures/sample.py -text
+src/features/analyzer/rules/fixtures/bidi-control.py -text
+src/features/analyzer/rules/fixtures/empty-catch-go-window.go -text
+src/features/analyzer/rules/fixtures/empty-catch.py -text
+src/features/analyzer/rules/fixtures/insecure-http-url.py -text
+src/features/analyzer/rules/fixtures/invalid-json.json -text
+src/features/analyzer/rules/fixtures/js-dynamic-code-execution.js -text
+src/features/analyzer/rules/fixtures/js-dynamic-code-execution.ts -text
+src/features/analyzer/rules/fixtures/js-inner-html-assignment.js -text
+src/features/analyzer/rules/fixtures/js-inner-html-assignment.ts -text
+src/features/analyzer/rules/fixtures/js-post-message-wildcard-origin.js -text
+src/features/analyzer/rules/fixtures/js-post-message-wildcard-origin.ts -text
+src/features/analyzer/rules/fixtures/js-prototype-pollution-write.js -text
+src/features/analyzer/rules/fixtures/js-prototype-pollution-write.ts -text
+src/features/analyzer/rules/fixtures/js-weak-random-for-secret.js -text
+src/features/analyzer/rules/fixtures/js-weak-random-for-secret.ts -text
+src/features/analyzer/rules/fixtures/jsonc-ok.json -text
+src/features/analyzer/rules/fixtures/large-file.py -text
+src/features/analyzer/rules/fixtures/long-line.py -text
+src/features/analyzer/rules/fixtures/merge-conflict.py -text
+src/features/analyzer/rules/fixtures/mixed-indentation.py -text
 src/features/analyzer/rules/fixtures/mixed-line-endings.py -text
+src/features/analyzer/rules/fixtures/python-bare-except.py -text
+src/features/analyzer/rules/fixtures/python-subprocess-shell-true.py -text
+src/features/analyzer/rules/fixtures/secret-bare-text.conf -text
+src/features/analyzer/rules/fixtures/secret-bare-yaml.yaml -text
+src/features/analyzer/rules/fixtures/secret-hyphenated-keys.py -text
+src/features/analyzer/rules/fixtures/secret-structured.py -text
+src/features/analyzer/rules/fixtures/secret-token-benign.py -text
+src/features/analyzer/rules/fixtures/secret-token-words.js -text
+src/features/analyzer/rules/fixtures/secret-token-words.py -text
+src/features/analyzer/rules/fixtures/secret-vendor-tokens.py -text
+src/features/analyzer/rules/fixtures/small-file.py -text
+src/features/analyzer/rules/fixtures/sql-unguarded-write.sql -text
+src/features/analyzer/rules/fixtures/todo-marker.py -text
+src/features/analyzer/rules/fixtures/yaml-duplicate-key.yaml -text
+src/features/analyzer/rules/fixtures/zero-width.py -text

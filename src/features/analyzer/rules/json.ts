@@ -31,9 +31,11 @@ function parsePosition(file: RuleFile, message: string): ParsePosition {
 }
 
 function cleanMessage(message: string): string {
+  // The digit run is bounded because `\d+.*$` re-walks the tail from every split point of the run: `{1,12}` is far
+  // above any byte offset a parser reports, and `.` already matches digits, so the stripped span is unchanged.
   return message
     .replace(/\s+in JSON at position \d+(?:\s+\(line \d+ column \d+\))?/i, '')
-    .replace(/\s+at position \d+.*$/i, '')
+    .replace(/\s+at position \d{1,12}.*$/i, '')
     .replace(/\s+in JSON$/i, '')
     .trim()
 }
