@@ -497,10 +497,17 @@ function downloadTextFile(name: string, text: string, type: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
+/**
+ * The download seam the results panel calls. `ignores` is optional because a caller without a live
+ * ignore store (the CLI path, an older embed) still exports correctly — the findings simply carry no
+ * ignore mark. Every builder below takes the same optional map, so the argument cannot be dropped
+ * silently between the panel and the file bytes.
+ */
 export type DownloadReportFile = (
   format: 'markdown' | 'json',
   report: AnalyzerReport,
   includeSnippets: boolean,
+  ignores?: IgnoreMap,
 ) => void
 
 /**

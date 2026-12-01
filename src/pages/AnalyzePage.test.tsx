@@ -311,14 +311,14 @@ describe('Analyze page', () => {
     expect(snippetBox).not.toBeChecked()
 
     await user.click(screen.getByRole('button', { name: 'Download report.md' }))
-    expect(download).toHaveBeenLastCalledWith('markdown', expect.any(Object), false)
+    expect(download).toHaveBeenLastCalledWith('markdown', expect.any(Object), false, expect.any(Map))
     expect(screen.getByRole('status', { name: 'Export status' })).toHaveTextContent(
       'report.md downloaded. Evidence quotes were left out.',
     )
 
     await user.click(snippetBox)
     await user.click(screen.getByRole('button', { name: 'Download report.json' }))
-    expect(download).toHaveBeenLastCalledWith('json', expect.any(Object), true)
+    expect(download).toHaveBeenLastCalledWith('json', expect.any(Object), true, expect.any(Map))
     expect(screen.getByRole('status', { name: 'Export status' })).toHaveTextContent(
       'report.json downloaded. Evidence quotes are included.',
     )

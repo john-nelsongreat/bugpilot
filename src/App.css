@@ -3121,6 +3121,61 @@ textarea[aria-invalid='true'] {
   margin-bottom: 0.35rem;
 }
 
+.analyze-ignore-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.analyze-ignore-badge {
+  letter-spacing: 0.04em;
+}
+
+.analyze-ignore-reason {
+  margin: 0;
+  flex: 1 1 14rem;
+}
+
+.analyze-ignore-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.analyze-ignore-reason-input {
+  width: 100%;
+  resize: vertical;
+}
+
+.analyze-ignore-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.analyze-ignore-error {
+  margin-top: 0.5rem;
+}
+
+.analyze-ignore-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+}
+
+.analyze-ignore-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+
 .analyze-evidence-list {
   display: flex;
   flex-direction: column;

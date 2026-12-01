@@ -33,6 +33,7 @@ import {
   downloadReportJson,
   downloadReportMarkdown,
   type DownloadReportFile,
+  type IgnoreMap,
 } from '../features/analyzer/export/reportFiles'
 import { AnalyzeResults, type PrepareFixPlan } from '../features/analyzer/ui/AnalyzeResults'
 import { EngineGate } from '../features/analyzer/ui/EngineGate'
@@ -88,9 +89,10 @@ function defaultDownloadReportFile(
   format: 'markdown' | 'json',
   report: Parameters<DownloadReportFile>[1],
   includeSnippets: boolean,
+  ignores?: IgnoreMap,
 ): void {
-  if (format === 'markdown') downloadReportMarkdown(report, includeSnippets)
-  else downloadReportJson(report, includeSnippets)
+  if (format === 'markdown') downloadReportMarkdown(report, includeSnippets, ignores)
+  else downloadReportJson(report, includeSnippets, ignores)
 }
 
 function formatBytes(bytes: number): string {

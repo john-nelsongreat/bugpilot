@@ -5,12 +5,14 @@ import type { ArchiveEntry } from '../archive/guard'
 import type { DownloadReportFile } from '../export/reportFiles'
 import { prepareFixPlan as prepareFixPlanDefault, type FixPlan } from '../fixes/plan'
 import type { FixCandidate } from '../fixes/types'
+import type { IgnoreRecord } from '../ignores/store'
 import { NOT_CHECKED_BY_LANGUAGE, languageLabel } from '../languages'
 import { splitNoteFindings } from '../rules/notes'
 import { ruleById } from '../rules/registry'
 import type { AnalyzerRule, RuleRetirement } from '../rules/types'
 import { sanitizeCodeForDisplay, sanitizeForDisplay, truncateForDisplay } from '../sanitize/display'
 import type { AnalyzerFinding, AnalyzerReport, CoverageTier } from '../types'
+import { useIgnores, type IgnoreMutationResult, type IgnoreTarget } from './useIgnores'
 
 const FixReview = lazy(() => import('./FixReview'))
 const CleanExportPanel = lazy(() => import('./CleanExportPanel'))
@@ -83,6 +85,18 @@ function findingGroups(findings: readonly AnalyzerFinding[]): [string, AnalyzerF
   return [...groups.entries()]
 }
 
+/**
+ * The ignore affordance, bound to the report so a card never has to know where a finding's language
+ * came from or which storage port is current.
+ */
+export interface FindingIgnoreControls {
+  recordFor(finding: AnalyzerFinding): IgnoreRecord | null
+  ignore(finding: AnalyzerFinding, reason: string): IgnoreMutationResult
+  unignore(finding: AnalyzerFinding): IgnoreMutationResult
+}
+
+const IGNORE_REASON_REQUIRED = 'Give a reason so the export says why.'
+
 interface FindingCardProps {
   finding: AnalyzerFinding
   candidate?: FixCandidate
@@ -91,10 +105,52 @@ interface FindingCardProps {
   retired?: RuleRetirement
   checked: boolean
   onSelect: (checked: boolean) => void
+  ignores: FindingIgnoreControls
 }
 
-function FindingCard({ finding, candidate, unavailableReason, retired, checked, onSelect }: FindingCardProps) {
+function FindingCard({
+  finding,
+  candidate,
+  unavailableReason,
+  retired,
+  checked,
+  onSelect,
+  ignores,
+}: FindingCardProps) {
   const titleId = `finding-${finding.id}`
+  const reasonId = `finding-${finding.id}-ignore-reason`
+  const [ignoreFormOpen, setIgnoreFormOpen] = useState(false)
+  const [ignoreDraft, setIgnoreDraft] = useState('')
+  const [ignoreError, setIgnoreError] = useState<string | null>(null)
+  const ignored = ignores.recordFor(finding)
+
+  function saveIgnore(): void {
+    const reason = ignoreDraft.trim()
+    if (reason === '') {
+      setIgnoreError(IGNORE_REASON_REQUIRED)
+      return
+    }
+    const result = ignores.ignore(finding, reason)
+    if (!result.ok) {
+      setIgnoreError(result.message)
+      return
+    }
+    setIgnoreDraft('')
+    setIgnoreError(null)
+    setIgnoreFormOpen(false)
+  }
+
+  function cancelIgnore(): void {
+    setIgnoreDraft('')
+    setIgnoreError(null)
+    setIgnoreFormOpen(false)
+  }
+
+  function liftIgnore(): void {
+    const result = ignores.unignore(finding)
+    if (!result.ok) setIgnoreError(result.message)
+  }
+
   return (
     <article className="analyze-finding" aria-labelledby={titleId}>
       <header className="analyze-finding-head">
@@ -223,6 +279,61 @@ function FindingCard({ finding, candidate, unavailableReason, retired, checked, 
           </ul>
         </div>
       ) : null}
+
+      <div className="analyze-finding-section analyze-ignore">
+        <p className="eyebrow">Disposition</p>
+        {ignored ? (
+          <div className="analyze-ignore-state">
+            <span className="badge badge--muted analyze-ignore-badge">Ignored</span>
+            <p className="analyze-ignore-reason">{sanitizeForDisplay(ignored.reason)}</p>
+            <button type="button" className="button button--quiet" onClick={liftIgnore}>
+              Un-ignore this finding
+            </button>
+          </div>
+        ) : ignoreFormOpen ? (
+          <div className="analyze-ignore-form">
+            <label htmlFor={reasonId}>Reason for ignoring</label>
+            <textarea
+              id={reasonId}
+              className="analyze-ignore-reason-input"
+              rows={2}
+              value={ignoreDraft}
+              onChange={(event) => {
+                setIgnoreDraft(event.target.value)
+                setIgnoreError(null)
+              }}
+            />
+            <div className="analyze-ignore-actions">
+              <button type="button" className="button button--primary" onClick={saveIgnore}>
+                Save ignore
+              </button>
+              <button type="button" className="button button--quiet" onClick={cancelIgnore}>
+                Cancel
+              </button>
+            </div>
+            <p className="field-hint">
+              The finding stays in the list and in every export, marked as ignored with this reason.
+              The record is kept in this browser.
+            </p>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="button button--quiet"
+            onClick={() => {
+              setIgnoreError(null)
+              setIgnoreFormOpen(true)
+            }}
+          >
+            Ignore this finding
+          </button>
+        )}
+        {ignoreError ? (
+          <p className="notice notice--alert analyze-ignore-error" role="alert">
+            {sanitizeForDisplay(ignoreError)}
+          </p>
+        ) : null}
+      </div>
     </article>
   )
 }
@@ -269,7 +380,9 @@ export function AnalyzeResults({
   const [exportStatus, setExportStatus] = useState<string | null>(null)
   const [planState, setPlanState] = useState<PlanState | null>(null)
   const [reviewOpen, setReviewOpen] = useState(false)
+  const [liftError, setLiftError] = useState<string | null>(null)
   const reviewButtonRef = useRef<HTMLButtonElement>(null)
+  const { ignores, ignore, unignore } = useIgnores()
 
   const planningAvailable = sources.length > 0 && report.findings.length > 0
   const planStateMatches =
@@ -393,6 +506,36 @@ export function AnalyzeResults({
     return [...languages].sort((a, b) => languageLabel(a).localeCompare(languageLabel(b)))
   }, [report.coverage])
 
+  /**
+   * `AnalyzerFinding` has no language of its own; the coverage row is what records one. A finding
+   * whose file carries no row states `unknown` rather than borrowing another file's language.
+   */
+  const languageByFile = useMemo(
+    () => new Map(report.coverage.map((entry) => [entry.file, entry.language])),
+    [report.coverage],
+  )
+  function targetOf(finding: AnalyzerFinding): IgnoreTarget {
+    return {
+      id: finding.fingerprint,
+      ruleId: finding.ruleId,
+      language: languageByFile.get(finding.file) ?? 'unknown',
+    }
+  }
+  const ignoreControls: FindingIgnoreControls = {
+    recordFor: (finding) => ignores.get(finding.fingerprint) ?? null,
+    ignore: (finding, reason) => ignore(targetOf(finding), reason),
+    unignore: (finding) => unignore(targetOf(finding)),
+  }
+  const ignoreEntries = useMemo(
+    () => [...ignores.entries()].sort((a, b) => a[1].ruleId.localeCompare(b[1].ruleId)),
+    [ignores],
+  )
+
+  function liftRecord(id: string, record: IgnoreRecord): void {
+    const result = unignore({ id, ruleId: record.ruleId, language: record.language })
+    setLiftError(result.ok ? null : result.message)
+  }
+
   const criticalAndHigh = report.summary.bySeverity.Critical + report.summary.bySeverity.High
   const filtersActive = severity !== 'all' || file !== 'all'
   const generated = new Date(report.generatedAt).toLocaleString('en-GB', {
@@ -401,7 +544,7 @@ export function AnalyzeResults({
   })
 
   function handleDownload(format: 'markdown' | 'json') {
-    downloadReportFile(format, report, includeSnippets)
+    downloadReportFile(format, report, includeSnippets, ignores)
     setExportStatus(
       `${format === 'markdown' ? 'report.md' : 'report.json'} downloaded. ${
         includeSnippets ? 'Evidence quotes are included.' : 'Evidence quotes were left out.'
@@ -708,6 +851,7 @@ export function AnalyzeResults({
                             retired={retirementByFindingId.get(finding.id)}
                             checked={selected.has(finding.id)}
                             onSelect={(checked) => toggleSelection(finding.id, checked)}
+                            ignores={ignoreControls}
                           />
                         </li>
                       ))}
@@ -767,6 +911,7 @@ export function AnalyzeResults({
                       retired={retirementByFindingId.get(finding.id)}
                       checked={selected.has(finding.id)}
                       onSelect={(checked) => toggleSelection(finding.id, checked)}
+                      ignores={ignoreControls}
                     />
                   </li>
                 ))}
@@ -785,6 +930,49 @@ export function AnalyzeResults({
           ) : null}
         </div>
       </div>
+
+      <section
+        className="panel analyze-panel analyze-ignores"
+        role="region"
+        aria-labelledby="analyze-ignores-heading"
+      >
+        <div className="panel-head">
+          <div>
+            <p className="eyebrow">Dispositions</p>
+            <h2 id="analyze-ignores-heading">Ignored findings</h2>
+          </div>
+        </div>
+        <div className="analyze-body">
+          <p className="field-hint">
+            An ignore is a decision about a finding, not a way to make it disappear. Everything here
+            stays in the report and in every export, marked as ignored with its reason.
+          </p>
+          {ignoreEntries.length === 0 ? (
+            <p className="analyze-empty-filter">No findings are ignored.</p>
+          ) : (
+            <ul className="analyze-ignore-list">
+              {ignoreEntries.map(([id, record]) => (
+                <li key={id} className="analyze-ignore-item">
+                  <code>{sanitizeForDisplay(record.ruleId)}</code>
+                  <p className="analyze-ignore-reason">{sanitizeForDisplay(record.reason)}</p>
+                  <button
+                    type="button"
+                    className="button button--quiet"
+                    onClick={() => liftRecord(id, record)}
+                  >
+                    Un-ignore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {liftError ? (
+            <p className="notice notice--alert" role="alert">
+              {sanitizeForDisplay(liftError)}
+            </p>
+          ) : null}
+        </div>
+      </section>
 
       <section className="panel analyze-panel" aria-labelledby="analyze-coverage-heading">
         <div className="panel-head">
