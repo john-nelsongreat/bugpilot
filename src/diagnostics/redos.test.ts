@@ -87,8 +87,12 @@ const ANALYZER_RULE_POPULATION: readonly string[] = readdirSync(resolve(process.
 const SHAPE_COUNT_PINS: Readonly<Record<string, number>> = {
   'src/features/analyzer/rules/context.ts': 21,
   'src/features/analyzer/rules/generic.ts': 19,
+  // 0 is measured, not typed: both modules are hand-written character walks with no regex literal in them, so the
+  // pin's job here is to red the moment a literal appears, not to describe a pattern that does not exist.
+  'src/features/analyzer/rules/javascriptTs.ts': 0,
   'src/features/analyzer/rules/json.ts': 6,
   'src/features/analyzer/rules/notes.ts': 0,
+  'src/features/analyzer/rules/pythonRules.ts': 0,
   'src/features/analyzer/rules/registry.ts': 0,
   'src/features/analyzer/rules/secrets.ts': 18,
   'src/features/analyzer/rules/sensitiveFiles.ts': 8,
@@ -1243,8 +1247,10 @@ describe('the trailing-punctuation stripper is bounded — the structural predic
     ).toEqual([
       'src/features/analyzer/rules/context.ts 21',
       'src/features/analyzer/rules/generic.ts 19',
+      'src/features/analyzer/rules/javascriptTs.ts 0',
       'src/features/analyzer/rules/json.ts 6',
       'src/features/analyzer/rules/notes.ts 0',
+      'src/features/analyzer/rules/pythonRules.ts 0',
       'src/features/analyzer/rules/registry.ts 0',
       'src/features/analyzer/rules/secrets.ts 18',
       'src/features/analyzer/rules/sensitiveFiles.ts 8',
