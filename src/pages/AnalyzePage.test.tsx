@@ -322,6 +322,12 @@ describe('Analyze page', () => {
     expect(screen.getByRole('status', { name: 'Export status' })).toHaveTextContent(
       'report.json downloaded. Evidence quotes are included.',
     )
+
+    await user.click(screen.getByRole('button', { name: 'Download report.sarif' }))
+    expect(download).toHaveBeenLastCalledWith('sarif', expect.any(Object), true, expect.any(Map))
+    expect(screen.getByRole('status', { name: 'Export status' })).toHaveTextContent(
+      'report.sarif downloaded.',
+    )
   })
 
   it('clears the report and returns focus to the upload heading', async () => {

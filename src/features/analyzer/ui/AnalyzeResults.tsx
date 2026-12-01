@@ -17,6 +17,12 @@ import { useIgnores, type IgnoreMutationResult, type IgnoreTarget } from './useI
 const FixReview = lazy(() => import('./FixReview'))
 const CleanExportPanel = lazy(() => import('./CleanExportPanel'))
 
+const EXPORT_FILENAMES = {
+  markdown: 'report.md',
+  json: 'report.json',
+  sarif: 'report.sarif',
+} as const
+
 export type PrepareFixPlan = (
   findings: readonly AnalyzerFinding[],
   sources: readonly ArchiveEntry[],
@@ -543,13 +549,17 @@ export function AnalyzeResults({
     timeStyle: 'short',
   })
 
-  function handleDownload(format: 'markdown' | 'json') {
+  function handleDownload(format: 'markdown' | 'json' | 'sarif') {
     downloadReportFile(format, report, includeSnippets, ignores)
-    setExportStatus(
-      `${format === 'markdown' ? 'report.md' : 'report.json'} downloaded. ${
-        includeSnippets ? 'Evidence quotes are included.' : 'Evidence quotes were left out.'
-      }`,
-    )
+    // SARIF carries locations and suppressions but never embeds code snippets,
+    // so the evidence-quote claim only applies to the md/json exports.
+    const quoteNote =
+      format === 'sarif'
+        ? ''
+        : includeSnippets
+          ? ' Evidence quotes are included.'
+          : ' Evidence quotes were left out.'
+    setExportStatus(`${EXPORT_FILENAMES[format]} downloaded.${quoteNote}`)
   }
 
   return (
@@ -649,6 +659,14 @@ export function AnalyzeResults({
           >
             <Download size={16} aria-hidden="true" />
             Download report.json
+          </button>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => handleDownload('sarif')}
+          >
+            <Download size={16} aria-hidden="true" />
+            Download report.sarif
           </button>
         </div>
         <p className="field-hint" role="status" aria-label="Export status">

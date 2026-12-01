@@ -8,8 +8,10 @@ import type { AnalyzerFinding, AnalyzerReport } from '../types'
 import {
   buildReportJson,
   buildReportMarkdown,
+  buildReportSarif,
   downloadReportJson,
   downloadReportMarkdown,
+  downloadReportSarif,
   renderReportMarkdown,
   renderReportSarif,
   reportFileStem,
@@ -796,7 +798,7 @@ describe('export byte budget (P-3)', () => {
     expect(kept).toContain('- Ignored: Waived for the budget test.')
   })
 
-  it('routes both downloads through the bounded builders, with no second stringify', () => {
+  it('routes all three downloads through the bounded builders, with no second stringify', () => {
     const blobs: string[] = []
     class FakeBlob {
       constructor(parts: BlobPart[]) {
@@ -817,14 +819,17 @@ describe('export byte budget (P-3)', () => {
     try {
       downloadReportJson(BIG, true)
       downloadReportMarkdown(BIG, true)
+      downloadReportSarif(BIG)
 
-      expect(blobs).toHaveLength(2)
+      expect(blobs).toHaveLength(3)
       expect(blobs[0]).toBe(buildReportJson(BIG, true).text)
       expect(blobs[1]).toBe(buildReportMarkdown(BIG, true).text)
+      expect(blobs[2]).toBe(buildReportSarif(BIG).text)
       expect(Buffer.byteLength(blobs[0], 'utf8')).toBeLessThanOrEqual(MAX_EXPORT_BYTES)
       expect(Buffer.byteLength(blobs[1], 'utf8')).toBeLessThanOrEqual(MAX_EXPORT_BYTES)
+      expect(Buffer.byteLength(blobs[2], 'utf8')).toBeLessThanOrEqual(MAX_EXPORT_BYTES)
       expect(JSON.parse(blobs[0])).toBeTruthy()
-      expect(createObjectURL).toHaveBeenCalledTimes(2)
+      expect(createObjectURL).toHaveBeenCalledTimes(3)
     } finally {
       vi.useRealTimers()
       if (originalCreate) Object.defineProperty(URL, 'createObjectURL', originalCreate)

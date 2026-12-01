@@ -401,6 +401,26 @@ describe('exports carry the ignores', () => {
     expect(ignores?.get(FP_A)).toMatchObject({ reason: 'Exported as ignored.' })
     expect(ignores?.has(FP_B)).toBe(false)
   })
+
+  it('hands the same live ignore map to the SARIF download callback', async () => {
+    const user = userEvent.setup()
+    const { downloadReportFile } = renderResults([EMPTY])
+    await ignoreWithReason(user, card('Empty catch block swallows the error.'), 'Exported as ignored.')
+
+    await user.click(screen.getByRole('button', { name: 'Download report.sarif' }))
+
+    expect(downloadReportFile).toHaveBeenCalledTimes(1)
+    const [format, , , ignores] = downloadReportFile.mock.calls[0] as [
+      string,
+      AnalyzerReport,
+      boolean,
+      ReadonlyMap<string, unknown> | undefined,
+    ]
+    expect(format).toBe('sarif')
+    expect(ignores).toBeInstanceOf(Map)
+    expect(ignores?.get(FP_A)).toMatchObject({ reason: 'Exported as ignored.' })
+    expect(ignores?.has(FP_B)).toBe(false)
+  })
 })
 
 describe('honest failure', () => {

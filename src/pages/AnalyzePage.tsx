@@ -32,6 +32,7 @@ import type { IntakeSource } from '../features/analyzer/archive/readLooseFiles'
 import {
   downloadReportJson,
   downloadReportMarkdown,
+  downloadReportSarif,
   type DownloadReportFile,
   type IgnoreMap,
 } from '../features/analyzer/export/reportFiles'
@@ -86,13 +87,14 @@ export interface AnalyzePageProps {
 }
 
 function defaultDownloadReportFile(
-  format: 'markdown' | 'json',
+  format: 'markdown' | 'json' | 'sarif',
   report: Parameters<DownloadReportFile>[1],
   includeSnippets: boolean,
   ignores?: IgnoreMap,
 ): void {
   if (format === 'markdown') downloadReportMarkdown(report, includeSnippets, ignores)
-  else downloadReportJson(report, includeSnippets, ignores)
+  else if (format === 'json') downloadReportJson(report, includeSnippets, ignores)
+  else downloadReportSarif(report, ignores)
 }
 
 function formatBytes(bytes: number): string {

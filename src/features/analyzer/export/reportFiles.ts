@@ -504,7 +504,7 @@ function downloadTextFile(name: string, text: string, type: string): void {
  * silently between the panel and the file bytes.
  */
 export type DownloadReportFile = (
-  format: 'markdown' | 'json',
+  format: 'markdown' | 'json' | 'sarif',
   report: AnalyzerReport,
   includeSnippets: boolean,
   ignores?: IgnoreMap,
