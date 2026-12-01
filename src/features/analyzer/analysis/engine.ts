@@ -17,6 +17,90 @@ export const DEFAULT_ANALYSIS_LIMITS: AnalysisLimits = {
   maxFindingsPerFile: 200,
 }
 
+/**
+ * F-AN18S1-2: the per-file budget is a wall clock, and the clock decides which rules get to run, so identical bytes
+ * could produce different findings depending on how loaded the machine was. The harm is silent: a secret finding
+ * dropped on a contended runner never appears again. It surfaced as the `crlfParity` LF-arm red, where this box
+ * cost 11,419 ms for a test file CI ran in 46 ms and the cold LF arm lost rows on `secret-structured.py`.
+ *
+ * The budget stays — one pathological file must not hold the batch — but it becomes machine-relative: a runner that
+ * scans a fixed amount of text slower than the reference gets proportionally more time per file, so a stall buys time
+ * instead of removing findings. `PER_FILE_BUDGET_CEILING_MS` is the backstop that keeps a scaled budget finite, and
+ * scaling never lowers a budget below the authored value, so a fast runner sees exactly today's behaviour.
+ */
+export const PER_FILE_BUDGET_CEILING_MS = 60_000
+
+/** Fixed text whose scan stands in for the scanning every rule does. */
+const PROBE_CHARS = 1_048_576
+/**
+ * Cost of one `PROBE_CHARS` scan on the runner the 1,500 ms budget was sized against, measured with `probeScanCostMs`
+ * itself in three fresh processes: 0.393 / 0.291 / 0.270 ms. The constant is the slowest of those rounded up, so a
+ * healthy machine lands on a ratio of 1 and keeps the authored budget exactly — the budget can only ever grow, never
+ * flap between runs because the probe landed a hair above a tighter reference.
+ */
+export const REFERENCE_PROBE_MS = 0.5
+const PROBE_SAMPLES = 3
+
+const PROBE_PATTERN = /y/
+let probeSubject: string | null = null
+
+function scanOnceMs(): number {
+  if (probeSubject === null) {
+    probeSubject = `${'x'.repeat(PROBE_CHARS)}y`
+    probeSubject.charCodeAt(probeSubject.length - 1) // force a flat one-byte string outside every timed region
+  }
+  const text = probeSubject
+  const started = performance.now()
+  const matched = PROBE_PATTERN.test(text)
+  const elapsed = performance.now() - started
+  if (!matched) throw new Error('the budget probe scanned nothing, so its timing is meaningless')
+  return elapsed
+}
+
+/**
+ * Exported so `REFERENCE_PROBE_MS` can be re-measured with the shipped instrument instead of a lookalike. The minimum
+ * of three scans, not the mean: a transient contention spike or first-call compilation must not inflate a budget,
+ * while a genuinely slow runner is slow in all three.
+ */
+export function probeScanCostMs(): number {
+  const samples: number[] = []
+  for (let i = 0; i < PROBE_SAMPLES; i += 1) samples.push(scanOnceMs())
+  return Math.min(...samples)
+}
+
+/**
+ * The authored budget, widened when this machine is slower than the reference. Rounds the stall upward so a
+ * fractional slowdown cannot lose the allowance the budget already had, and never returns less than `baseMs`.
+ */
+export function scalePerFileBudgetMs(baseMs: number, probeMs: number, referenceMs: number): number {
+  if (!Number.isFinite(probeMs) || !Number.isFinite(referenceMs) || probeMs <= 0 || referenceMs <= 0) return baseMs
+  const stalledBy = Math.max(1, Math.ceil(probeMs / referenceMs))
+  return Math.min(PER_FILE_BUDGET_CEILING_MS, baseMs * stalledBy)
+}
+
+let machineBudgetMs: number | null = null
+
+function defaultPerFileBudgetMs(probeMs?: number): number {
+  if (probeMs !== undefined) return scalePerFileBudgetMs(DEFAULT_ANALYSIS_LIMITS.perFileBudgetMs, probeMs, REFERENCE_PROBE_MS)
+  if (machineBudgetMs === null) {
+    machineBudgetMs = scalePerFileBudgetMs(
+      DEFAULT_ANALYSIS_LIMITS.perFileBudgetMs,
+      probeScanCostMs(),
+      REFERENCE_PROBE_MS,
+    )
+  }
+  return machineBudgetMs
+}
+
+/**
+ * Resolves the limits a run actually uses. A caller that names `perFileBudgetMs` gets that number untouched, so the
+ * deterministic seams (`perFileBudgetMs: 0`, the fake-clock engine tests) stay exact; only the default widens.
+ */
+export function resolveAnalysisLimits(provided?: Partial<AnalysisLimits>, probeMs?: number): AnalysisLimits {
+  if (provided?.perFileBudgetMs !== undefined) return { ...DEFAULT_ANALYSIS_LIMITS, ...provided }
+  return { ...DEFAULT_ANALYSIS_LIMITS, ...provided, perFileBudgetMs: defaultPerFileBudgetMs(probeMs) }
+}
+
 export interface AnalysisProgress {
   phase: 'rules'
   filesDone: number
@@ -40,6 +124,11 @@ export interface AnalysisBatchResult {
 export interface AnalyzeEntriesOptions {
   rules?: readonly AnalyzerRule[]
   limits?: Partial<AnalysisLimits>
+  /**
+   * Stands in for the measured machine cost when no `limits.perFileBudgetMs` was supplied. Test seam only: production
+   * leaves it unset and probes. An explicit budget always wins over both.
+   */
+  probeMs?: number
   signal?: AbortSignal
   onProgress?: (progress: AnalysisProgress) => void
 }
@@ -151,13 +240,14 @@ export function analyzeFile(entry: ArchiveEntry, options: AnalyzeFileOptions): F
 
 /**
  * Pure, synchronous analysis of already-decoded files. The archive worker has already
- * enforced every byte cap, so this layer only guards its own time and finding count.
+ * enforced every byte cap, so this layer only guards its own time and finding count — and that
+ * time guard is machine-relative, so a loaded runner cannot use it to decide the finding set.
  */
 export function analyzeEntries(
   entries: readonly ArchiveEntry[],
   options: AnalyzeEntriesOptions = {},
 ): AnalysisBatchResult {
-  const limits: AnalysisLimits = { ...DEFAULT_ANALYSIS_LIMITS, ...options.limits }
+  const limits = resolveAnalysisLimits(options.limits, options.probeMs)
   const rules = options.rules ?? ACTIVE_ANALYZER_RULES
   const files: FileAnalysis[] = []
   let totalFindings = 0

@@ -1,5 +1,5 @@
 import type { ArchiveEntry } from '../archive/guard'
-import { DEFAULT_ANALYSIS_LIMITS, type AnalysisLimits, type AnalysisProgress, type FileAnalysis } from './engine'
+import { resolveAnalysisLimits, type AnalysisLimits, type AnalysisProgress, type FileAnalysis } from './engine'
 import type { AnalyzerResponse } from './analyzerProtocol'
 import { yieldToMain } from '../yieldToMain'
 
@@ -198,7 +198,7 @@ export function createAnalyzerClient(
             type: 'analyze',
             id,
             entries: [...entries],
-            limits: options.limits ?? DEFAULT_ANALYSIS_LIMITS,
+            limits: resolveAnalysisLimits(options.limits),
           })
         } catch (error) {
           finish({

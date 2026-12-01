@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest'
 import { buildZip, zip64Archive } from '../../../test/zipFixtures'
 import { DEFAULT_ARCHIVE_LIMITS, readArchive } from './guard'
 
+/**
+ * An archive-read duration is a wall clock, so on a shared runner it measures preemption as easily as it
+ * measures this code. The refusal this file is about is proven by the deterministic pins beside it
+ * (`walkedRecords`, `producedBytes`, the empty entry list), so the clock stays a local cost signal and is
+ * printed rather than asserted under CI. Same split as `src/repoSecrets.test.ts`,
+ * `src/diagnostics/redos.test.ts`, `src/diagnostics/scanCostBound.test.ts`,
+ * `src/diagnostics/pythonScanCost.test.ts` and `src/features/analyzer/suppression/manifest.test.ts`.
+ */
+const TIMING_ENFORCED = process.env.CI !== 'true'
+
 const smallLimits = {
   ...DEFAULT_ARCHIVE_LIMITS,
   maxArchiveBytes: 4096,
@@ -221,17 +231,18 @@ describe('readArchive: size and count caps hold with nothing produced', () => {
   })
 
   it('refuses more tiny files than the cap without unpacking a single one', async () => {
-    const started = Date.now()
     const bytes = buildZip(manyEntries(DEFAULT_ARCHIVE_LIMITS.maxEntryCount + 1))
-    const buildMs = Date.now() - started
     const result = await readArchive(bytes)
 
     expect(result.refusal?.code).toBe('entry_count_exceeded')
     expect(result.stats.walkedRecords).toBe(DEFAULT_ARCHIVE_LIMITS.maxEntryCount + 1)
     expect(result.entries).toHaveLength(0)
     expect(result.stats.producedBytes).toBe(0)
-    expect(result.stats.durationMs).toBeLessThan(5_000)
-    expect(buildMs).toBeLessThan(60_000)
+    if (TIMING_ENFORCED) {
+      expect(result.stats.durationMs, 'early refusal should not have unpacked the archive').toBeLessThan(5_000)
+    } else {
+      console.log(`archive guard: durationMs=${result.stats.durationMs.toFixed(0)} not asserted under CI`)
+    }
   })
 })
 
