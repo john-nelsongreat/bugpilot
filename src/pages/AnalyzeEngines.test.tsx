@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type {
@@ -334,6 +334,12 @@ describe('engine gate', () => {
     selectFiles([new File(['def load(:\n'], 'app.py', { type: 'text/plain' })])
 
     const run = await screen.findByRole('button', { name: /Run deep analysis/ })
+    // The commit that completes the basic pass renders this gate and moves focus to the results
+    // heading, and that focus move is a passive effect — it can flush after the button is already
+    // in hand. Wait for the hand-off instead of assuming the focus set below survives it: on CI the
+    // delayed flush used to take focus back between the assertion and the keypress, so Enter landed
+    // on the heading and the second pass never started.
+    await waitFor(() => expect(screen.getByRole('heading', { name: /^Results for/ })).toHaveFocus())
     run.focus()
     expect(run).toHaveFocus()
     await user.keyboard('{Enter}')
