@@ -504,6 +504,10 @@ export function AnalyzeResults({
   const hiddenNotes = notes.length - visibleNotes.length
   const visibleCoverage = report.coverage.slice(0, coverageLimit)
   const hiddenCoverage = report.coverage.length - visibleCoverage.length
+  // The census is read from the report, never recomputed, so the footer cannot drift from the exports.
+  const truncationPerRule = report.truncated
+    ? Object.entries(report.truncated.perRule).sort((left, right) => right[1] - left[1])
+    : []
 
   const analysedLanguages = useMemo(() => {
     const languages = new Set(
@@ -779,6 +783,31 @@ export function AnalyzeResults({
         </div>
 
         <div className="analyze-body">
+          {report.truncated ? (
+            <div className="notice analyze-truncation" role="status">
+              <p>
+                The rules matched more findings than this report keeps. It stores{' '}
+                {report.truncated.stored.toLocaleString('en-US')} findings and drops{' '}
+                {report.truncated.suppressed.toLocaleString('en-US')} to stay responsive. Re-run
+                on a smaller upload to see the dropped matches; the exports state the same
+                truncation.
+              </p>
+              {truncationPerRule.length > 0 ? (
+                <>
+                  <p className="field-hint">Dropped findings by rule, highest count first:</p>
+                  <ul aria-label="Dropped findings by rule">
+                    {truncationPerRule.map(([ruleId, count]) => (
+                      <li key={ruleId}>
+                        <strong>{sanitizeForDisplay(ruleById(ruleId)?.title ?? ruleId)}</strong>{' '}
+                        matched {count.toLocaleString('en-US')} more finding
+                        {count === 1 ? '' : 's'}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </div>
+          ) : null}
           {actionable.length > 0 ? (
             <>
               <div className="analyze-filters">
