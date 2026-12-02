@@ -213,6 +213,11 @@ describe('Analyze page with more than one upload', () => {
     await waitFor(() => expect(analyze).toHaveBeenCalledTimes(2))
 
     fireEvent.click(await screen.findByRole('button', { name: /Clear results/ }))
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Clear these results?' })).getByRole('button', {
+        name: /Clear results/,
+      }),
+    )
     pickFiles([file('src/d.py')])
     await waitFor(() => expect(analyze).toHaveBeenCalledTimes(3))
 

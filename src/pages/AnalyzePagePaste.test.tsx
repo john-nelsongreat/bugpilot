@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { detectLanguage } from '../features/analyzer/archive/classify'
 import type { ArchiveEntry, ArchiveReadStats } from '../features/analyzer/archive/guard'
@@ -199,6 +199,11 @@ describe('Analyze page paste-code tab', () => {
     await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1))
 
     fireEvent.click(await screen.findByRole('button', { name: /Clear results/ }))
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Clear these results?' })).getByRole('button', {
+        name: /Clear results/,
+      }),
+    )
 
     expect(screen.getByLabelText('Code to check')).toHaveValue('')
     expect(analyze).toHaveBeenCalledTimes(1)

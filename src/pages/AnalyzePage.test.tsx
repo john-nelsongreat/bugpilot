@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import indexHtml from '../../index.html?raw'
@@ -344,6 +344,11 @@ describe('Analyze page', () => {
     await screen.findByRole('heading', { name: 'Results for 2 files' })
 
     await user.click(screen.getByRole('button', { name: 'Clear results' }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Clear these results?' })).getByRole('button', {
+        name: 'Clear results',
+      }),
+    )
 
     expect(screen.queryByRole('heading', { name: 'Results for 2 files' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'No files checked yet' })).toBeVisible()

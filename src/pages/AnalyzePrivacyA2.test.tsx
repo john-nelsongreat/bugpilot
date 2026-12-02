@@ -312,6 +312,11 @@ describe('Analyze page privacy for fixes and clean export', () => {
     expect(document.body.textContent).toContain('const retry = 2')
 
     await user.click(screen.getByRole('button', { name: 'Clear results' }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Clear these results?' })).getByRole('button', {
+        name: 'Clear results',
+      }),
+    )
 
     expect(screen.queryByRole('heading', { name: 'Results for 1 file' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /Diff of/ })).not.toBeInTheDocument()

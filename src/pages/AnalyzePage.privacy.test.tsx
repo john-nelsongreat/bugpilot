@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -227,6 +227,11 @@ describe('Analyze page privacy', () => {
 
     const spies = installPrivacySpies()
     await user.click(screen.getByRole('button', { name: 'Clear results' }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Clear these results?' })).getByRole('button', {
+        name: 'Clear results',
+      }),
+    )
 
     expect(screen.queryByText('Plain HTTP URL to a non-local host.')).not.toBeInTheDocument()
     expectQuiet(spies)

@@ -12,6 +12,7 @@ import { ruleById } from '../rules/registry'
 import type { AnalyzerRule, RuleRetirement } from '../rules/types'
 import { sanitizeCodeForDisplay, sanitizeForDisplay, truncateForDisplay } from '../sanitize/display'
 import type { AnalyzerFinding, AnalyzerReport, CoverageTier } from '../types'
+import { ClearResultsDialog } from './ClearResultsDialog'
 import { useIgnores, type IgnoreMutationResult, type IgnoreTarget } from './useIgnores'
 
 const FixReview = lazy(() => import('./FixReview'))
@@ -387,6 +388,7 @@ export function AnalyzeResults({
   const [planState, setPlanState] = useState<PlanState | null>(null)
   const [reviewOpen, setReviewOpen] = useState(false)
   const [liftError, setLiftError] = useState<string | null>(null)
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const reviewButtonRef = useRef<HTMLButtonElement>(null)
   const { ignores, ignore, unignore } = useIgnores()
 
@@ -583,7 +585,11 @@ export function AnalyzeResults({
             {report.session.skippedCount === 1 ? '' : 's'} skipped.
           </p>
         </div>
-        <button type="button" className="button button--secondary" onClick={onClear}>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => setClearConfirmOpen(true)}
+        >
           <RotateCcw size={16} aria-hidden="true" />
           Clear results
         </button>
@@ -1115,6 +1121,15 @@ export function AnalyzeResults({
           </p>
         </div>
       </section>
+
+      <ClearResultsDialog
+        open={clearConfirmOpen}
+        onCancel={() => setClearConfirmOpen(false)}
+        onConfirm={() => {
+          setClearConfirmOpen(false)
+          onClear()
+        }}
+      />
     </section>
   )
 }
