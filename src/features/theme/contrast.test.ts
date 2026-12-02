@@ -248,3 +248,124 @@ describe.each(themes)('$name theme tokens', ({ selector, expected }) => {
     expect(failures, failures.join('\n')).toEqual([])
   })
 })
+
+function transitionProps(className: string): string[] {
+  const block = appCss.match(new RegExp(`^\\.${className}\\s*\\{([^}]*)\\}`, 'm'))
+  if (!block) throw new Error(`Missing .${className} rule in App.css`)
+  const decl = block[1].match(/transition:\s*([^;]*);/)
+  if (!decl) return []
+  return decl[1]
+    .split(',')
+    .map((part) => part.trim().split(/\s+/)[0])
+    .filter((prop) => prop.length > 0 && prop !== 'none' && prop !== 'all')
+}
+
+function expand(hex: string): [number, number, number] {
+  const digits = hex.replace('#', '')
+  const full =
+    digits.length === 3
+      ? digits
+          .split('')
+          .map((digit) => digit + digit)
+          .join('')
+      : digits
+  if (!/^[0-9a-f]{6}$/i.test(full)) {
+    throw new Error(`Expected a hex colour, received "${hex}"`)
+  }
+  return [0, 2, 4].map((offset) => parseInt(full.slice(offset, offset + 2), 16)) as [
+    number,
+    number,
+    number,
+  ]
+}
+
+// Browsers interpolate a transition in the sRGB channel space of the two
+// declarations, which is what the painted-frame probe recorded mid-flip.
+function blend(from: string, to: string, t: number): string {
+  const a = expand(from)
+  const b = expand(to)
+  return (
+    '#' +
+    a
+      .map((start, i) =>
+        Math.round(start + (b[i] - start) * t)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  )
+}
+
+const TEXT_FLOOR = 4.5
+const STEPS = 40
+
+function worstAlong(
+  fromFg: string,
+  toFg: string,
+  fromBg: string,
+  toBg: string,
+  animated: string[],
+): number {
+  let worst = Infinity
+  for (let i = 0; i <= STEPS; i += 1) {
+    const t = i / STEPS
+    const fg = animated.includes('color') ? blend(fromFg, toFg, t) : toFg
+    const bg = animated.includes('background-color')
+      ? blend(fromBg, toBg, t)
+      : toBg
+    const ratio = contrast(fg, bg)
+    if (ratio < worst) worst = ratio
+  }
+  return worst
+}
+
+describe('nav-link text along its declared transition', () => {
+  const light = readTokens(':root')
+  const dark = readTokens(":root[data-theme='dark']")
+  const animated = transitionProps('nav-link')
+
+  it('grades a real transition path, not a rest state', () => {
+    expect(transitionProps('sidebar'), '.sidebar must not animate its backdrop').toEqual([])
+    expect(animated.length, 'nav-link transition declarations').toBeGreaterThan(0)
+  })
+
+  it(`stays at or above ${TEXT_FLOOR}:1 while the theme flips`, () => {
+    const paths = [
+      {
+        label: 'light -> dark',
+        fromFg: light['--ink-soft'],
+        toFg: dark['--ink-soft'],
+        bg: dark['--surface'],
+      },
+      {
+        label: 'dark -> light',
+        fromFg: dark['--ink-soft'],
+        toFg: light['--ink-soft'],
+        bg: light['--surface'],
+      },
+    ]
+    const failures = paths.map(({ label, fromFg, toFg, bg }) => {
+      const worst = worstAlong(fromFg, toFg, bg, bg, animated)
+      return worst >= TEXT_FLOOR
+        ? null
+        : `${label}: ${worst.toFixed(2)}:1 mid-transition (needs ${TEXT_FLOOR}:1)`
+    })
+    expect(failures.filter(Boolean), failures.filter(Boolean).join('\n')).toEqual([])
+  })
+
+  it(`stays at or above ${TEXT_FLOOR}:1 while a hover animates`, () => {
+    const failures = [light, dark].flatMap((tokens, i) => {
+      const worst = worstAlong(
+        tokens['--ink-soft'],
+        tokens['--ink'],
+        tokens['--surface-raised'],
+        tokens['--surface-sunken'],
+        animated,
+      )
+      return worst >= TEXT_FLOOR
+        ? []
+        : [`${i === 0 ? 'light' : 'dark'} hover: ${worst.toFixed(2)}:1 (needs ${TEXT_FLOOR}:1)`]
+    })
+    expect(failures, failures.join('\n')).toEqual([])
+  })
+})

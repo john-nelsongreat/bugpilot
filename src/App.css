@@ -109,9 +109,9 @@
   font-size: 0.9rem;
   font-weight: 580;
   text-decoration: none;
-  transition:
-    color 0.16s ease,
-    background-color 0.16s ease;
+  /* The sidebar backdrop snaps to the new theme with no transition, so an
+     interpolated text colour is painted over the other theme's surface. */
+  transition: background-color 0.16s ease;
 }
 
 .nav-link:hover {
