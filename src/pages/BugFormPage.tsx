@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft } from 'lucide-react'
 import { useWorkspace } from '../app/useWorkspace'
+import { GuardedLink } from '../components/NavGuard'
+import { useNavGuardMessage } from '../components/useNavGuard'
 import { bugCode } from '../features/bugs/format'
 import {
   BUG_STATUSES,
@@ -82,6 +84,12 @@ function BugReportForm({ existing }: { existing?: Bug }) {
   const [draft, setDraft] = useState<BugDraft>(() =>
     existing ? toBugDraft(existing) : EMPTY_DRAFT,
   )
+  const initialDraft = useMemo<BugDraft>(
+    () => (existing ? toBugDraft(existing) : EMPTY_DRAFT),
+    [existing],
+  )
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(initialDraft)
+  useNavGuardMessage('bug-form', isDirty ? 'The unsaved bug report' : null)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitCount, setSubmitCount] = useState(0)
@@ -147,10 +155,10 @@ function BugReportForm({ existing }: { existing?: Bug }) {
           </p>
         </div>
         <div className="page-actions">
-          <Link to={cancelTo} className="button button--secondary">
+          <GuardedLink to={cancelTo} className="button button--secondary">
             <ArrowLeft size={16} aria-hidden="true" />
             Cancel
-          </Link>
+          </GuardedLink>
         </div>
       </header>
 
@@ -551,9 +559,9 @@ function BugReportForm({ existing }: { existing?: Bug }) {
           <button type="submit" className="button button--primary">
             {isEditing ? 'Save changes' : 'Create bug'}
           </button>
-          <Link to={cancelTo} className="button button--secondary">
+          <GuardedLink to={cancelTo} className="button button--secondary">
             Cancel
-          </Link>
+          </GuardedLink>
           <p className="form-save-note">
             Saved locally in this browser. Nothing leaves your machine.
           </p>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useNavGuardMessage } from '../components/useNavGuard'
 import { AlertTriangle, Clipboard, FileSearch, FolderOpen, Plus, ShieldCheck, Upload, X } from 'lucide-react'
 import {
   analyzeUpload,
@@ -228,6 +229,7 @@ export function AnalyzePage({
   now = () => new Date(),
 }: AnalyzePageProps = {}) {
   const [running, setRunning] = useState(false)
+  useNavGuardMessage('analyze-run', running ? 'The analysis in progress' : null)
   const [progress, setProgress] = useState<SessionProgress | null>(null)
   const [result, setResult] = useState<AnalysisSessionResult | null>(null)
   const [dragActive, setDragActive] = useState(false)

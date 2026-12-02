@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { WorkspaceProvider } from './app/WorkspaceContext'
 import { AppLayout } from './components/AppLayout'
+import { NavGuardProvider } from './components/NavGuard'
 import { AssistantPage } from './pages/AssistantPage'
 import { BugDetailPage } from './pages/BugDetailPage'
 import { BugFormPage } from './pages/BugFormPage'
@@ -25,33 +26,35 @@ const footerJokeIntervalMs =
 function App() {
   return (
     <WorkspaceProvider>
-      <Routes>
-        <Route
-          element={<AppLayout footerJokeIntervalMs={footerJokeIntervalMs} />}
-        >
-          <Route index element={<DashboardPage />} />
-          <Route path="bugs" element={<BugListPage />} />
-          <Route path="bugs/new" element={<BugFormPage />} />
-          <Route path="bugs/:bugId" element={<BugDetailPage />} />
-          <Route path="bugs/:bugId/edit" element={<BugFormPage />} />
-          <Route path="assistant" element={<AssistantPage />} />
+      <NavGuardProvider>
+        <Routes>
           <Route
-            path="analyze"
-            element={
-              <Suspense
-                fallback={
-                  <div className="panel empty-state">
-                    <p role="status">Loading the analyzer…</p>
-                  </div>
-                }
-              >
-                <AnalyzePage />
-              </Suspense>
-            }
-          />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
+            element={<AppLayout footerJokeIntervalMs={footerJokeIntervalMs} />}
+          >
+            <Route index element={<DashboardPage />} />
+            <Route path="bugs" element={<BugListPage />} />
+            <Route path="bugs/new" element={<BugFormPage />} />
+            <Route path="bugs/:bugId" element={<BugDetailPage />} />
+            <Route path="bugs/:bugId/edit" element={<BugFormPage />} />
+            <Route path="assistant" element={<AssistantPage />} />
+            <Route
+              path="analyze"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="panel empty-state">
+                      <p role="status">Loading the analyzer…</p>
+                    </div>
+                  }
+                >
+                  <AnalyzePage />
+                </Suspense>
+              }
+            />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </NavGuardProvider>
     </WorkspaceProvider>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
+import { GuardedLink, GuardedNavLink } from './NavGuard'
 import {
   AlertTriangle,
   Bug,
@@ -75,12 +76,12 @@ export function AppLayout({
 
       <aside className="sidebar">
         <div className="sidebar-header">
-          <Link to="/" className="brand" aria-label="BugPilot home">
+          <GuardedLink to="/" className="brand" aria-label="BugPilot home">
             <span className="brand-mark" aria-hidden="true">
               <Bug size={21} strokeWidth={2.1} />
             </span>
             <span className="brand-word">BugPilot</span>
-          </Link>
+          </GuardedLink>
 
           <button
             type="button"
@@ -101,7 +102,7 @@ export function AppLayout({
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon
             return (
-              <NavLink
+              <GuardedNavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
@@ -111,15 +112,15 @@ export function AppLayout({
               >
                 <Icon size={18} aria-hidden="true" />
                 <span>{item.label}</span>
-              </NavLink>
+              </GuardedNavLink>
             )
           })}
         </nav>
 
-        <Link to="/bugs/new" className="button button--primary sidebar-action">
+        <GuardedLink to="/bugs/new" className="button button--primary sidebar-action">
           <Plus size={17} aria-hidden="true" />
           Report a bug
-        </Link>
+        </GuardedLink>
 
         <div className="sidebar-footer">
           <p className="local-note">

@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useNavGuardMessage } from '../../../components/useNavGuard'
 import { AlertTriangle, Download, RotateCcw } from 'lucide-react'
 import type { Severity } from '../../bugs/types'
 import type { ArchiveEntry } from '../archive/guard'
@@ -468,6 +469,12 @@ export function AnalyzeResults({
   const selectedFiles = useMemo(
     () => new Set(selectedCandidates.map((candidate) => candidate.file)),
     [selectedCandidates],
+  )
+  useNavGuardMessage(
+    'analyze-review',
+    reviewOpen && selectedCandidates.length > 0
+      ? 'The unsaved diagnosis/repair work'
+      : null,
   )
   const hasCandidates = (plan?.available ?? []).some(
     (candidate) => !retirementByFindingId.has(candidate.findingId),
