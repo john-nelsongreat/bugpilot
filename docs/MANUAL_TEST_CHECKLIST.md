@@ -19,7 +19,7 @@ Record the run:
 - [ ] Create or switch to a disposable Chromium profile for the first-run tests.
 - [ ] In a terminal, go to the project folder:
   ```bash
-  cd "C:\Users\great\Music\BUGPILOT 1\bugpilot"
+  cd "<the folder you cloned this repository into>"
   ```
 - [ ] Install dependencies only if `node_modules` is missing:
   ```bash
