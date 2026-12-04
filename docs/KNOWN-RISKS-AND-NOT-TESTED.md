@@ -321,6 +321,29 @@ otherwise. The prediction to grade against, published before the run: 193 files 
 because no test-observable behaviour changed and the only text-consuming assertions are the ones the
 236-test set above already exercises.
 
+#### Dated addition, same day: that run landed and is now graded, so the status above is resolved
+
+The work was committed as `b374a9e` (CONTRIBUTING only, so the register describes already-landed routing text)
+then `527b4fc` (README, ENGINE-LICENCES, this register), pushed `604f4b0..527b4fc`; `git ls-remote origin main`
+reads `527b4fcb87d3ec545e19654d1adbb6cc9084e0ff`, equal to local `HEAD`. That push fired CI run_id
+`47246611150` (workflow number 165, started `2026-12-04T01:48:37Z`, one job, `Lint, test, and build`). Graded
+from its own log body rather than from the platform verdict — `gh run view --log 47246611150`, then the
+caret-form ANSI strip in `scratch/p18/grade-ci-47246611150.mjs`, which is the recipe for every number here:
+`oxlint --deny-warnings` printed `Found 0 warnings and 0 errors.` on 369 files with 116 rules; vitest printed
+`Test Files 193 passed (193)` and `Tests 3560 passed (3560)` in 37.31 s; `tsc -b && vite build` printed
+`✓ built in 1.99s`; no `FAIL` row exists in the log (the three case-insensitive `fail` hits are test *titles*
+printing stdout, e.g. `generic rule: 2 MiB failing-run file scanned in 15.8 ms, 1 hit`). So the prediction
+above was hit digit-for-digit, and this round's suite status is **GRADED: 193 files / 3,560 tests / 0 failed**.
+The per-file rows agree with the summary only if the pattern includes `mjs`: 193 rows summing to 3,560 tests,
+against 192 rows and 3,495 for a `.test.[tj]sx?`-only filter, because `scripts/check-live.test.mjs` (65 tests)
+is silently dropped otherwise. What the green run still does not prove is stated in R-01 and is measurable in
+the same log: 10 lines across 7 files print `not asserted under CI` (`src/diagnostics/redos.test.ts` four
+times, plus `pythonScanCost.test.ts`, `scanCostBound.test.ts`, `src/repoSecrets.test.ts`,
+`src/features/analyzer/archive/guard.test.ts`, `src/features/analyzer/suppression/manifest.test.ts`,
+`src/pages/AnalyzePage.test.tsx`), so every wall-clock arm ran its deterministic pins and skipped its ratio.
+That 10 is not comparable with the `NOT_ASSERTED=9` cited at the AN-25 round, which published no filter recipe;
+the discrepancy is a provenance gap in the older number, not evidence that an arm was added.
+
 ### Deliberately not done
 
 - No 37th pinned claim in `engineCounts.test.ts`: it would move `expect(CLAIMS.length).toBe(36)`, and the
