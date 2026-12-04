@@ -225,6 +225,14 @@ branch push alone. The gap this row states is unchanged: no versioning scheme, c
 defined anywhere in the tree, the tags are audit baselines rather than releases, and this document does not
 invent one.
 
+Dated addition, later the same day: the census above is superseded by this round's own closing act. After it
+was taken, `baseline-p18` was created on `02317cc` and pushed, so `git tag` answers **11**. The tag points at
+the graded tip that carries the CI-body paragraph below, and the commit that adds this sentence is a later
+docs-only commit on the same line of work; `baseline-p18` was deliberately not moved onto it, because a
+published tag that a report already cites is an anchor and an annotated tag cannot be rewritten without
+invalidating every read-back of it. The audit-baseline-not-release reading of the tag set is unchanged: no tag
+names a version, and `package.json` still answers `0.1.0`.
+
 ## Handover checklist
 
 A newcomer can run these steps in order; whether each runs clean depends on the host.
@@ -343,6 +351,13 @@ times, plus `pythonScanCost.test.ts`, `scanCostBound.test.ts`, `src/repoSecrets.
 `src/pages/AnalyzePage.test.tsx`), so every wall-clock arm ran its deterministic pins and skipped its ratio.
 That 10 is not comparable with the `NOT_ASSERTED=9` cited at the AN-25 round, which published no filter recipe;
 the discrepancy is a provenance gap in the older number, not evidence that an arm was added.
+
+One further append, because the block above is about a commit it cannot describe: the push carrying it fired
+run_id `47247959518` (workflow number 166) on `02317cc`, which is the tip `baseline-p18` names, and that log
+grades identically from its own body — `Test Files 193 passed (193)`, `Tests 3560 passed (3560)`, `oxlint`
+`Found 0 warnings and 0 errors.`, `✓ built in 1.70s`, `Duration 29.93s`, no `FAIL` row. The commit that adds
+this paragraph is a later docs-only commit on the same line of work and cannot cite its own run; that run is
+cited in the P18 carrier, cut after these bytes exist.
 
 ### Deliberately not done
 
