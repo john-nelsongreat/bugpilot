@@ -7,10 +7,16 @@ honest about what it did not check. The rules below describe how this repository
 
 - Work happens on a task branch named `task-<item>-<slug>`, created from current `main` — for example
   `task-an19-tsc-guard`, `task-45-timing-floor`.
-- The implementer pushes the task branch only. No feature commit goes directly to `main`.
-- A merge to `main` is a planner-verified fast-forward: the planner audits the branch, runs the full
-  suite, merges, and pushes `main`. Internal work opens no pull request, and nobody merges their own
-  branch.
+- The implementer pushes the task branch only, and nobody merges their own branch.
+- Two landing routes are in use, and `git log --first-parent` shows both. Route A: task branch, pull
+  request, planner-verified merge to `main` — used for AN-18 slice 3 (PR #15), the owner-gated fixes
+  (PR #16), the M-05I H-4 audit gate (PR #19) and each UI leg (PRs #18, #20-#25). Dependabot bumps come
+  through pull requests too (PRs #9-#13), and because they are squash-merged each lands as one commit.
+  Route B: a direct commit on `main` by the planner seat under the standing grant below — used for
+  `8161cc9` through `ed0cda7` and for `8636e4e`. The older sentence claiming that no feature commit ever
+  lands directly on `main` was measured false on 2026-12-04 and has been removed.
+- Whichever route is used, the planner audits the diff, re-runs the §3 gate set, lands the work, and pushes
+  `main`; the full suite is the pushed run, and that CI run is the verdict venue.
 - Disclosure: the earlier wording "no direct commits to main" and "the owner authorises each merge" is
   superseded for the planner seat by the owner's standing grant of 2026-11-24, which lets that seat
   push to `main` and merge when it judges the work fit. The grant is standing and stays in force; this
