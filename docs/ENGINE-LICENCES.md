@@ -17,7 +17,7 @@ exclusion.
 
 | Package | Version | Licence (`package.json` + `LICENSE` in the tarball) | What BugPilot takes from it |
 | --- | --- | --- | --- |
-| `web-tree-sitter` | 0.27.1 | MIT, © 2018 Max Brunsfeld — the tarball contains `LICENSE` | `web-tree-sitter.wasm`, the tree-sitter runtime every grammar needs |
+| `web-tree-sitter` | 0.27.2 | MIT, © 2018 Max Brunsfeld — the tarball contains `LICENSE` | `web-tree-sitter.wasm`, the tree-sitter runtime every grammar needs |
 | `tree-sitter-wasm` | 2.0.4 | MIT, © 2026 Crysthamus — the pack has exactly **one** `LICENSE`, its own | `out/<grammar>/tree-sitter-<grammar>.wasm`, 19 grammar binaries |
 | `@astral-sh/ruff-wasm-web` | 0.17.3 | MIT, © 2022 Charles Marsh, plus 13 embedded third-party notices — the tarball contains `LICENSE` | `ruff_wasm_bg.wasm`, the Python linter |
 
@@ -32,6 +32,12 @@ Install command used (no lifecycle scripts ran):
 ```bash
 npm install --ignore-scripts web-tree-sitter@0.27.1 tree-sitter-wasm@2.0.4 @astral-sh/ruff-wasm-web@0.17.3
 ```
+
+The `web-tree-sitter` version in the install command is the one this licence was first read against.
+Dependabot PR #9 (commit `437993d`, merged 2026-12-01) raised the pin to `0.27.2`, and the row above
+carries that current version. Re-read against the installed tree on 2026-12-04 rather than re-downloaded:
+`node_modules/web-tree-sitter/package.json` reports `version: 0.27.2` with `license: MIT`, and the tarball's
+`LICENSE` opens with the same `Copyright (c) 2018 Max Brunsfeld` line, so nothing in this row changes.
 
 ## The 19 grammars
 

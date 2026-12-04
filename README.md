@@ -108,15 +108,15 @@ I built BugPilot with an AI coding assistant and planned its prompts with anothe
 | UI | React 19.3.1 and React DOM 19.3.1 |
 | Language | TypeScript 6.0.3 |
 | Build tool | Vite 8.3.5 |
-| Routing | React Router DOM 7.18.4 |
-| Icons | Lucide React 1.61.0 |
+| Routing | React Router DOM 7.18.7 |
+| Icons | Lucide React 1.80.0 |
 | Fonts | Fontsource variable packages for Archivo, Instrument Sans, and JetBrains Mono |
 | Styling | Hand-written CSS with custom properties; no CSS framework |
-| Tests | Vitest 5.0.5, Testing Library, jsdom 30.1.3, axe-core 4.14.0 (dev only) |
+| Tests | Vitest 5.0.5, Testing Library, jsdom 31.0.1, axe-core 4.14.0 (dev only) |
 | Linting | oxlint 1.88.0 |
 | Archives | fflate 0.8.3 (MIT), used by the streaming zip and gzip readers and the clean-export zip writer |
 | Diffs | `diff` 9.0.0 (jsdiff, BSD-3-Clause), used only by the lazy review and clean-export chunks |
-| Analysis engines | `web-tree-sitter` 0.27.1 and `tree-sitter-wasm` 2.0.4 (19 grammars), plus `@astral-sh/ruff-wasm-web` 0.17.3 — two MIT packages and one Apache-2.0 package, all WebAssembly, all lazy and opt-in. See [Engine licences](docs/ENGINE-LICENCES.md) |
+| Analysis engines | `web-tree-sitter` 0.27.2 and `tree-sitter-wasm` 2.0.4 (19 grammars), plus `@astral-sh/ruff-wasm-web` 0.17.3 — all three npm packages are MIT, and of the 19 grammars eighteen are MIT with `tree-sitter-terraform` Apache-2.0; all WebAssembly, all lazy and opt-in. See [Engine licences](docs/ENGINE-LICENCES.md) |
 | Storage | Browser `localStorage` and `sessionStorage` only |
 
 ## Requirements
@@ -805,7 +805,7 @@ Two WebAssembly engines run the optional deep pass. Both are read-only detectors
 
 | Engine | Package and version | Role | Languages | What it cannot do |
 | --- | --- | --- | --- | --- |
-| tree-sitter | `web-tree-sitter` 0.27.1 + `tree-sitter-wasm` 2.0.4 (19 grammars) | Parses a file into a real syntax tree. Reports `ERROR`/`MISSING` nodes as syntax findings, and answers the saved-pattern queries listed in the table below | 19 (see the table above) | It is a parser, not a compiler: no types, no imports, no data flow, no idea whether the code would run. A construct the grammar does not support looks exactly like a mistake. |
+| tree-sitter | `web-tree-sitter` 0.27.2 + `tree-sitter-wasm` 2.0.4 (19 grammars) | Parses a file into a real syntax tree. Reports `ERROR`/`MISSING` nodes as syntax findings, and answers the saved-pattern queries listed in the table below | 19 (see the table above) | It is a parser, not a compiler: no types, no imports, no data flow, no idea whether the code would run. A construct the grammar does not support looks exactly like a mistake. |
 | Ruff | `@astral-sh/ruff-wasm-web` 0.17.3 | Lints Python with 21 hand-picked rules and reports its own parse failure | Python | The WASM build exposes **no fixes** in every settings combination measured in the spike, so Python findings are detector-only. It reads one file at a time, so it sees no cross-file names. |
 
 JavaScript, TypeScript and JSON keep their slice-A engines (the TypeScript parser and `JSON.parse`); no tree-sitter grammar is loaded for them.
