@@ -11,7 +11,12 @@ import {
 import { validateBugDraft, validateSavedDiagnosis } from './validation'
 import { parseOriginFingerprints } from './originFingerprints'
 import { createSampleBugs } from './samples'
-import { resolvePersistentStorage } from '../privacy/storageCore'
+import {
+  ERASE_MARKER_STORAGE_KEY,
+  hasPersistedEraseMarker,
+  isSessionOnly,
+  resolvePersistentStorage,
+} from '../privacy/storageCore'
 
 export const BUGS_STORAGE_KEY = 'bugpilot.bugs.v1'
 export const BUG_RECOVERY_STORAGE_KEY = 'bugpilot.bugs.recovery.v1'
@@ -43,6 +48,34 @@ export type SaveBugsResult =
 
 function getDefaultStorage(): StorageLike | null {
   return resolvePersistentStorage()
+}
+
+/**
+ * Whether this browser already holds a recorded erase for the workspace the data key was read from.
+ *
+ * The active handle is the first authority, and outside session-only mode it is the only one: callers
+ * pass their own storage in tests, and a marker picked up from somewhere else would suppress seeding for
+ * a workspace the caller never asked about.
+ *
+ * Session-only mode is the case that has to look twice. There, `resolvePersistentStorage()` hands the
+ * app this tab's memory, so after a reload the handle is empty by construction while the durable store
+ * still carries the marker the erase wrote — and treating that as "never erased" writes the five sample
+ * reports back over a deletion the user made. Slice 1 defect C. Only the marker is read from there: no
+ * report content, diagnosis or analysis result ever moves into durable storage on this path, and the
+ * mode's own opt-in default is untouched.
+ */
+function erasureRecorded(target: StorageLike): boolean {
+  let own: string | null
+  try {
+    own = target.getItem(ERASE_MARKER_STORAGE_KEY)
+  } catch {
+    // The data key was already read from this handle without throwing, so this is a store behaving
+    // oddly rather than a normal path. Un-erased is the answer that keeps first-run behaviour, and a
+    // handle that cannot answer about its own marker is not one to trust with another store's.
+    return false
+  }
+  if (own !== null) return true
+  return isSessionOnly() && hasPersistedEraseMarker()
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -181,6 +214,13 @@ export function loadBugState(
   }
 
   if (raw === null) {
+    // An absent data key means one of two very different things, and the app has been treating them
+    // as the same: nobody has ever used this browser, or the user just erased everything. Only the
+    // first should produce five sample bugs. Without this check an erase is silently undone the next
+    // time the page loads, and the user is shown data they deleted.
+    if (erasureRecorded(target)) {
+      return { bugs: [], seeded: false, issue: null }
+    }
     const samples = createSampleBugs(now)
     const result = saveBugs(samples, target)
     if (!result.ok) {

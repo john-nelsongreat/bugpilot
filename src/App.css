@@ -1599,6 +1599,94 @@ textarea[aria-invalid='true'] {
   gap: 0.55rem;
 }
 
+/* The erase dialog lists every owned store and its post-erasure verdict, so it is the one dialog
+   that can outgrow the viewport. Same treatment `.dialog--save` already uses. */
+.dialog--erase {
+  width: min(34rem, 100%);
+  max-height: min(90vh, 54rem);
+  overflow-y: auto;
+}
+
+.sidebar-erase {
+  margin-top: 0.75rem;
+  width: 100%;
+  justify-content: center;
+  font-size: 0.75rem;
+}
+
+.erase-scope-list,
+.erase-results {
+  margin: 0 0 1.1rem;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.erase-scope-list li,
+.erase-result {
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+  gap: 0.55rem;
+  align-items: baseline;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.erase-scope-list code,
+.erase-result code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--code-ink);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.erase-result--cleared,
+.erase-result--absent-before-erase {
+  color: var(--tone-resolved);
+}
+
+.erase-result--failed {
+  color: var(--danger);
+}
+
+.erase-result--unverifiable {
+  color: var(--ink-muted);
+}
+
+.erase-retention {
+  margin-bottom: 1.1rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+
+.erase-retention h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.erase-retention ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
 .dialog--save {
   width: min(42rem, 100%);
   max-height: min(90vh, 54rem);
@@ -2354,7 +2442,8 @@ textarea[aria-invalid='true'] {
     grid-template-columns: 1fr auto;
     grid-template-areas:
       'header header'
-      'nav action';
+      'nav action'
+      'erase erase';
     height: auto;
     gap: 0.7rem 1rem;
     padding: 0.85rem 1.1rem;
@@ -2391,8 +2480,31 @@ textarea[aria-invalid='true'] {
     font-size: 0.8rem;
   }
 
+  /* The whole footer block used to be switched off here, and it carried the only erase control the
+     application has: at 980px and below there was no route left to the privacy action issue #32 exists
+     to provide, on any page. The block becomes a row of the compact bar instead — the same single DOM
+     node, the same dialog, reachable by pointer and by Tab from every route. The desktop layout above
+     is untouched. Only the longer sentence gives up its space to make the row fit. */
   .sidebar-footer {
+    grid-area: erase;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.9rem;
+    margin-top: 0;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .local-copy {
     display: none;
+  }
+
+  .sidebar-erase {
+    margin-top: 0;
+    width: auto;
+    padding: 0.52rem 0.75rem;
   }
 
   .main-content {
@@ -2494,7 +2606,8 @@ textarea[aria-invalid='true'] {
   .sidebar {
     grid-template-areas:
       'header header'
-      'nav nav';
+      'nav nav'
+      'erase erase';
     padding: 0.8rem 1rem;
   }
 
@@ -2624,6 +2737,14 @@ textarea[aria-invalid='true'] {
 
   .dialog {
     padding: 1.25rem;
+  }
+
+  /* Both erase lists are a two-column key/value grid, which is the first thing to break once the
+     dialog they belong to is reachable on a phone: a 13rem code column leaves no room for the verdict. */
+  .erase-scope-list li,
+  .erase-result {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
   }
 
   .dialog-actions .button {

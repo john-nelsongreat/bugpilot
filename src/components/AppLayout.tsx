@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Bug,
   ClipboardList,
+  Eraser,
   FileSearch,
   Info,
   LayoutDashboard,
@@ -15,8 +16,10 @@ import {
 } from 'lucide-react'
 import { getRouteTitle } from '../app/routeTitle'
 import { useWorkspace } from '../app/useWorkspace'
+import { eraseAllBugPilotData, type EraseReport } from '../features/privacy/storageCore'
 import { getFooterPageKey } from '../features/footer/footerJoke'
 import { useTheme } from '../features/theme/useTheme'
+import { EraseDataDialog } from './EraseDataDialog'
 import { FooterJoke } from './FooterJoke'
 import { Toast } from './Toast'
 
@@ -30,11 +33,14 @@ const NAV_ITEMS = [
 type AppLayoutProps = {
   footerJokeRandom?: () => number
   footerJokeIntervalMs?: number
+  /** Injected so a test can prove the verified path reaches a reload instead of trusting it. */
+  reload?: () => void
 }
 
 export function AppLayout({
   footerJokeRandom,
   footerJokeIntervalMs,
+  reload,
 }: AppLayoutProps = {}) {
   const { bugs, seeded, issue, toast, dismissToast } = useWorkspace()
   const { theme, toggleTheme } = useTheme()
@@ -44,7 +50,29 @@ export function AppLayout({
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const themeLabel = `Switch to ${nextTheme} theme`
   const [announcement, setAnnouncement] = useState('')
+  const [eraseOpen, setEraseOpen] = useState(false)
+  const [eraseReport, setEraseReport] = useState<EraseReport | null>(null)
+  const [eraseError, setEraseError] = useState<string | null>(null)
   const announcedPath = useRef<string | null>(null)
+
+  function confirmErase() {
+    setEraseError(null)
+    try {
+      // The result is whatever the storage core measured, never an assumption that removal worked.
+      setEraseReport(eraseAllBugPilotData())
+    } catch (error) {
+      setEraseReport(null)
+      setEraseError(
+        `The browser refused to erase (${error instanceof Error ? error.message : 'unknown error'}). Nothing was claimed as deleted.`,
+      )
+    }
+  }
+
+  function closeErase() {
+    setEraseOpen(false)
+    setEraseReport(null)
+    setEraseError(null)
+  }
 
   useEffect(() => {
     document.title = routeTitle
@@ -130,6 +158,18 @@ export function AppLayout({
           <p className="local-copy">
             Reports stay in this browser. Nothing is uploaded.
           </p>
+          <button
+            type="button"
+            className="button button--danger-ghost sidebar-erase"
+            onClick={() => {
+              setEraseReport(null)
+              setEraseError(null)
+              setEraseOpen(true)
+            }}
+          >
+            <Eraser size={15} aria-hidden="true" />
+            Erase all BugPilot data
+          </button>
         </div>
       </aside>
 
@@ -175,6 +215,15 @@ export function AppLayout({
       </div>
 
       {toast ? <Toast toast={toast} onDismiss={dismissToast} /> : null}
+
+      <EraseDataDialog
+        open={eraseOpen}
+        report={eraseReport}
+        error={eraseError}
+        onCancel={closeErase}
+        onConfirm={confirmErase}
+        onReload={reload}
+      />
     </div>
   )
 }

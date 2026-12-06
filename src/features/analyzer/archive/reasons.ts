@@ -15,6 +15,8 @@ export const ARCHIVE_REFUSAL_CODES = [
   'backslash_in_path',
   'name_too_long',
   'duplicate_name',
+  'reserved_device_name',
+  'name_collision',
   'not_a_zip',
   'not_a_tar',
   'unsupported_format',
@@ -88,6 +90,10 @@ const PLAIN_MESSAGES: Record<ArchiveReasonCode, PlainMessage> = {
     'A file name inside the archive is longer than BugPilot will handle, so the archive is refused.',
   duplicate_name: (name) =>
     `Two entries in the archive have the same name ("${name}"). Reading the second would hide the first, so the archive is refused.`,
+  reserved_device_name: (name) =>
+    `A file inside the archive is named "${name}", which Windows treats as an attached device (a serial port, a console, "nul") rather than a file. Writing that name fails or silently discards data, so BugPilot refuses the archive instead of unpacking it.`,
+  name_collision: (name) =>
+    `Two entries in the archive have names that collide once case and separator differences are ignored ("${name}"). On a case-insensitive filesystem the second would overwrite the first, so the archive is refused.`,
   not_a_zip: () =>
     'This does not look like a .zip archive: the end-of-directory record is missing. BugPilot only reads .zip, .tar and .gz files.',
   not_a_tar: () =>

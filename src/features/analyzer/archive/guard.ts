@@ -66,7 +66,9 @@ const DATA_DESCRIPTOR_MAX_BYTES = 24
 const UINT32_MAX = 0xffffffff
 const UINT16_MAX = 0xffff
 const EXTRA_ZIP64 = 0x0001
-const EXTRA_UNICODE_PATH = 0x7855
+/** APPNOTE §4.6.9: the Unicode Path field is `0x7075`, Version(1) + NameCRC32(4) + UTF-8 name. */
+const EXTRA_UNICODE_PATH = 0x7075
+const UNICODE_PATH_VERSION = 1
 
 const FLAG_ENCRYPTED = 0x0001
 const FLAG_DATA_DESCRIPTOR = 0x0008
@@ -112,17 +114,19 @@ function decodeEntryName(bytes: Uint8Array, flags: number): string {
 }
 
 /**
- * Decode a name that is UTF-8 where the header's own bytes are not. Info-ZIP stores a CP437
- * rendering of the name in the two headers and the real spelling in a `0x7855` field, guarded by
- * the checksum of the bytes it replaces. A field whose checksum does not match is ignored rather
- * than trusted: the header bytes it claims to describe are the ones the offsets were built from.
+ * Decode a name that is UTF-8 where the header's own bytes are not. Info-ZIP stores a CP437 rendering
+ * of the name in the two headers and the real spelling in a `0x7075` field, guarded by the checksum of
+ * the bytes it replaces (§4.6.9: version, then checksum, then the UTF-8 name). A field naming a
+ * version this reader does not know, or carrying a checksum that does not match, is ignored rather
+ * than trusted: the header bytes the offsets were built from stay the name.
  */
 function unicodePathName(body: Uint8Array | null, nameBytes: Uint8Array): string | null {
   if (body === null || body.length < 5) return null
-  if (viewOf(body).getUint32(0, true) !== crc32Finish(crc32(nameBytes))) return null
+  if (body[0] !== UNICODE_PATH_VERSION) return null
+  if (viewOf(body).getUint32(1, true) !== crc32Finish(crc32(nameBytes))) return null
   rejectNullBytes(nameBytes)
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(body.subarray(4))
+    return new TextDecoder('utf-8', { fatal: true }).decode(body.subarray(5))
   } catch {
     return null
   }

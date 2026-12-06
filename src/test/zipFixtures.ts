@@ -93,10 +93,27 @@ export interface ZipEntrySpec {
   zip64ExtraSizeOverride?: number
   /** Raw bytes written as the local header's extra field, after the name. */
   localExtra?: Uint8Array
-  /** Info-ZIP unicode path extra field (`0x7855`) carrying the real UTF-8 name. */
+  /** Info-ZIP Unicode Path extra field (`0x7075`) carrying the real UTF-8 name. */
   unicodePathName?: string
+  /** Forge the version byte of that field. PKWARE APPNOTE 6.3.10 §4.6.9 defines only version 1. */
+  unicodePathVersion?: number
+  /** Forge the extra-field id, e.g. `0x7855` (Info-ZIP UNIX new) where a name does not belong. */
+  unicodePathFieldId?: number
   /** Forge the checksum that guards the unicode path extra field. */
   unicodePathCrcOverride?: number
+  /** Carry a Unicode Path field in the *local* header, where a streaming reader meets the name first. */
+  localUnicodePathName?: string
+  localUnicodePathCrcOverride?: number
+  /**
+   * Raw general-purpose bits OR'd into both headers. Used for the DEFLATE compression-option bits 1-2
+   * and the strong-encryption bit 6, which no other knob writes.
+   */
+  generalPurposeBits?: number
+  /**
+   * Real bytes written behind a `directory: true` record, with the sizes and checksum that go with
+   * them. This is the shape §4.3.8 forbids: a folder entry carrying an unverified payload.
+   */
+  directoryData?: Uint8Array | string
 }
 
 export interface ZipBuildOptions {
@@ -151,7 +168,9 @@ const SIG_ZIP64_EOCD = 0x06064b50
 const SIG_ZIP64_LOCATOR = 0x07064b50
 const SIG_DATA_DESCRIPTOR = 0x08074b50
 const EXTRA_ZIP64 = 0x0001
-const EXTRA_UNICODE_PATH = 0x7855
+/** APPNOTE §4.6.9: the Unicode Path field, `0x7075` = Version(1) + NameCRC32(4) + UTF-8 name. */
+const EXTRA_UNICODE_PATH = 0x7075
+const UNICODE_PATH_VERSION = 1
 const S_IFLNK = 0xa000
 const S_IFDIR = 0x0010
 
@@ -264,12 +283,23 @@ function extraZip64(
   return frame(EXTRA_ZIP64, body)
 }
 
-function extraUnicodePath(spec: ZipEntrySpec, nameBytes: Uint8Array): Uint8Array {
-  const name = utf8Encode(spec.unicodePathName as string)
-  const body = new Uint8Array(4 + name.length)
-  new DataView(body.buffer).setUint32(0, spec.unicodePathCrcOverride ?? crc32(nameBytes), true)
-  body.set(name, 4)
-  return frame(EXTRA_UNICODE_PATH, body)
+/**
+ * The `0x7075` Unicode Path field exactly as APPNOTE §4.6.9 lays it out: a version byte, the CRC-32 of
+ * the *header's* File Name bytes, then the UTF-8 name. The checksum is what tells a reader whether the
+ * field still describes the name it replaced, so forging it, the version or the id are three different
+ * attacks and all three have to be writable from a test.
+ */
+function extraUnicodePath(
+  name: string,
+  nameBytes: Uint8Array,
+  spec: Pick<ZipEntrySpec, 'unicodePathCrcOverride' | 'unicodePathVersion' | 'unicodePathFieldId'>,
+): Uint8Array {
+  const encoded = utf8Encode(name)
+  const body = new Uint8Array(5 + encoded.length)
+  body[0] = (spec.unicodePathVersion ?? UNICODE_PATH_VERSION) & 0xff
+  new DataView(body.buffer).setUint32(1, spec.unicodePathCrcOverride ?? crc32(nameBytes), true)
+  body.set(encoded, 5)
+  return frame(spec.unicodePathFieldId ?? EXTRA_UNICODE_PATH, body)
 }
 
 export function buildZip(entries: ZipEntrySpec[], options: ZipBuildOptions = {}): Uint8Array {
@@ -285,13 +315,23 @@ export function buildZip(entries: ZipEntrySpec[], options: ZipBuildOptions = {})
     const raw = options.rawNames?.[spec.name]
     const name = nameBytes(spec, raw)
     const localName = options.rawNames?.[spec.name] ?? (spec.localNameOverride ? utf8Encode(spec.localNameOverride) : name)
-    const body = entryBody(spec)
+    // A folder entry that carries bytes at all is the shape §4.3.8 forbids, so the payload has to be
+    // written honestly — sizes and checksum included — for a verifier to be caught ignoring it.
+    const dirPayload =
+      spec.directoryData === undefined
+        ? null
+        : typeof spec.directoryData === 'string'
+          ? utf8Encode(spec.directoryData)
+          : spec.directoryData
+    const body =
+      spec.directory && dirPayload !== null ? { raw: dirPayload, bytes: dirPayload, method: 0 } : entryBody(spec)
     const uncompressed = body.raw.length
     const crc = spec.crcOverride ?? crc32(body.raw)
     const flags =
       (spec.encrypted ? 0x0001 : 0) |
       (spec.dataDescriptor ? 0x0008 : 0) |
-      (spec.cp437Name ? 0 : spec.utf8Flag || raw ? 0x0800 : 0)
+      (spec.cp437Name ? 0 : spec.utf8Flag || raw ? 0x0800 : 0) |
+      (spec.generalPurposeBits ?? 0)
     const externalAttrs =
       spec.externalAttrsOverride ??
       (spec.symlink
@@ -305,7 +345,20 @@ export function buildZip(entries: ZipEntrySpec[], options: ZipBuildOptions = {})
     // A writer that cannot seek back leaves these three fields empty and repeats them after the
     // data; Explorer, `zip -r -`, PowerShell and Java's ZipOutputStream all do exactly that.
     const inDescriptor = spec.dataDescriptor === true && spec.descriptorLocalHonest !== true
-    const localExtra = spec.localExtra ?? new Uint8Array(0)
+    // The local header is allowed its own Unicode Path field, and a streaming extractor reads the name
+    // from there without ever consulting the index, so a test has to be able to put one only there.
+    const localExtra = concatBytes([
+      ...(spec.localExtra ? [spec.localExtra] : []),
+      ...(spec.localUnicodePathName === undefined
+        ? []
+        : [
+            extraUnicodePath(spec.localUnicodePathName, localName, {
+              unicodePathCrcOverride: spec.localUnicodePathCrcOverride,
+              unicodePathVersion: spec.unicodePathVersion,
+              unicodePathFieldId: spec.unicodePathFieldId,
+            }),
+          ]),
+    ])
     pushU32(SIG_LFH)
     pushU16(spec.zip64 ? 45 : 20)
     pushU16(spec.localFlagsOverride ?? flags)
@@ -319,7 +372,7 @@ export function buildZip(entries: ZipEntrySpec[], options: ZipBuildOptions = {})
     pushU16(localExtra.length)
     pushBytes(localName)
     pushBytes(localExtra)
-    if (!spec.directory) pushBytes(body.bytes)
+    if (!spec.directory || dirPayload !== null) pushBytes(body.bytes)
     if (spec.dataDescriptor && !spec.descriptorOmitted) {
       if (spec.descriptorSignature !== false) pushU32(SIG_DATA_DESCRIPTOR)
       pushU32(spec.descriptorCrcOverride ?? crc)
@@ -350,7 +403,7 @@ export function buildZip(entries: ZipEntrySpec[], options: ZipBuildOptions = {})
       }
       extraParts.push(zip64Extra)
     }
-    if (spec.unicodePathName !== undefined) extraParts.push(extraUnicodePath(spec, name))
+    if (spec.unicodePathName !== undefined) extraParts.push(extraUnicodePath(spec.unicodePathName, name, spec))
     const extra = concatBytes(extraParts)
 
     const cd = new Uint8Array(46 + name.length + extra.length)
@@ -433,6 +486,33 @@ export function buildZip(entries: ZipEntrySpec[], options: ZipBuildOptions = {})
 /** Bytes for a zip64 end-of-central-directory locator, used to prove refusal. */
 export function zip64Archive(): Uint8Array {
   return buildZip([{ name: 'a.txt', content: 'hello\n' }], { zip64: true })
+}
+
+/**
+ * A complete, well-formed local header and its data, on its own. The point is to plant one *after* the
+ * central directory and point an index record at it: §4.3.6 puts every member's header, data and
+ * descriptor before the index, so bytes that only a signature scan would accept have to be refused by
+ * their position. A record built this way passes every field-level check, which is what makes the
+ * range rule the only thing that can catch it.
+ */
+export function plantedLocalEntry(name: string, data: Uint8Array | string): Uint8Array {
+  const encoded = utf8Encode(name)
+  const bytes = typeof data === 'string' ? utf8Encode(data) : data
+  parts.length = 0
+  pushU32(SIG_LFH)
+  pushU16(20)
+  pushU16(0)
+  pushU16(0)
+  pushU16(0)
+  pushU16(0x2821)
+  pushU32(crc32(bytes))
+  pushU32(bytes.length)
+  pushU32(bytes.length)
+  pushU16(encoded.length)
+  pushU16(0)
+  pushBytes(encoded)
+  pushBytes(bytes)
+  return sink()
 }
 
 export function textFile(body: string): Uint8Array {
