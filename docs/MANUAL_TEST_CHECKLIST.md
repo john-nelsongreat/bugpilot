@@ -2272,3 +2272,227 @@ The seven fixtures used here live in `src/test/dialects/` and are pinned by `npm
   Expected: **2 files, 0 failed**. The number that matters is the file count: if the run reports one file, the path filter matched nothing and its green line proves nothing. `dialectDocs.test.ts` reads `README.md` and asserts every dialect claim against the registry, the template extension list, the CSS standards set and the untrusted-grammar set; `dialectFixtures.test.ts` runs the fixtures in this section through the real grammars.
   - To see it bite: delete the JSONC row from the README table in a scratch copy and re-run — the suite must fail, not pass on a stale sentence.
   - To see the newer half bite: delete the clause `unless the grammar stops understanding the file from its first line` from the README dialect row and re-run, then put the old promise back in its place — the one that said a closer is reported whatever the shape of the file. The first deletion and that restore are both red: the guard pins the exception and rejects the absolute wording.
+## 19. Version 2 workspace (`/workspace`)
+
+This section walks the Version 2 interface. It is one screen with five named panels — *Workspace*,
+*Scan status*, *Findings*, *Code inspector*, *Proposed corrections* — and every panel is wired to the
+shipped engine: the upload goes through the intake modules, the analysis through `analyzeUpload`, the
+proposals through `prepareFixPlan`, and the diff through `applyEdits` and `buildReviewDiff`. Two facts
+change what a red means here:
+
+- The workspace **analyses and proposes only**. It writes no file and exports nothing, so no step below
+  can damage the project you upload. The complete-project ZIP export still lives on *Analyze code*,
+  which this page does not replace.
+- Findings, source text and proposals come from the same modules the other pages use. If a number here
+  disagrees with *Analyze code* for the same upload, the interface is wrong, not the engine.
+
+### 19.1 Reaching the workspace
+
+- [ ] Run `npm run dev` and open the URL it prints. In the sidebar, confirm **Workspace** is the second
+  item, between *Overview* and *Bug log*. Select it.
+  - Expected: the address bar ends in `/workspace`, the document title reads `Project workspace`, and the
+    five panel headings appear in that order, under the eyebrow `Version 2 workspace`.
+  - Expected: before anything is loaded, each panel says what it is waiting for. *Findings* reads *No scan
+    has produced a report yet.*, *Code inspector* reads *Choose a finding to see the source it points at.*,
+    and the project name slot reads *No project loaded*. A plausible-looking empty table at this point is
+    the failure this row tests.
+  - To see it is the real route: navigate straight to `/workspace` in a fresh tab, typed rather than
+    clicked. The page is lazy-loaded, so a momentary `Loading the workspace…` line is correct, not a stall.
+    If it never resolves, look for a failed `WorkspacePage` chunk in the network log before suspecting the
+    page.
+- [ ] Repeat the walk on `npm run build && npm run preview`, and then on the deployed origin.
+  - Expected: the same five panels. The workspace is its own chunk, so a deployment built before this work
+    has no `/workspace` route at all; check which build you are looking at before reporting a difference.
+
+### 19.2 Loading a project
+
+- [ ] In the *Workspace* panel use **Choose folder**, or **Select files** for a hand-picked set.
+  - Expected: **Choose folder** opens the browser's own directory picker where one exists, and falls back to a
+    whole-tree file input where it does not. Both routes screen the ignore list, so the fallback must not let
+    through files the picker route would have skipped.
+  - Expected: cancelling the picker changes nothing on screen. A cancelled choice is not an error, and it must
+    not leave a half-loaded project or an error line behind.
+- [ ] Drag a project folder onto the panel, then drag one archive onto it. The zone reads *Drop a project
+  folder or an archive here* and its hint quotes the real ceilings from the intake's own limits
+  (`archiveCeilingFor`), not a number typed into the markup.
+  - Expected: the zone takes on its dragging style, and on release the same accepted-versus-eligible facts
+  appear as for a picked folder. The page's drop handler routes into `sourcesFromDrop`, the module *Analyze
+  code* uses; if the browser reports no entries for the drop, an archive still has to work through the
+  fallback path rather than failing silently.
+  - Note before you report a red: this row is the least-covered intake route in this increment. The module
+  behind it is unit-tested, the page's own wiring is not, and it was not exercised in a real browser here
+  (NT-39).
+  - Expected: the panel names the loaded project — the archive name without its container extension, or the
+    folder the selected paths share — and states three facts under those exact labels: **Accepted for this
+    workspace** (`1 archive · <size>` for a container, `<n> file(s) · <size>` for a picked set), **Eligible for
+    analysis** (`<n> analysed, <m> skipped with a reason`), and **Why files were skipped** once the report
+    exists. Before a scan, the eligible row reads *Reported by the scan under Coverage* rather than guessing.
+  - Expected: the analysis starts on its own. There is no separate run step, so a scan still at *Ready*
+    after a successful load is a defect.
+  - Watch the accepted-versus-eligible split, which is the claim this panel exists to make honestly: a file
+    can be read and still not be analysed. Each skip arrives as the engine's own sentence — for example
+    `"logo.png" is a binary file, not text, so there is nothing for BugPilot to read.`,
+    `"bundle.min.js" is bigger than the per-file ceiling, so BugPilot skipped this file and kept going with
+    the rest.`, or a generated/vendored path naming the **"Include generated and vendored files"** tick — and
+    the panel groups them by reason with a count, rather than merging them into one "unsupported" figure.
+  - To see it bite: upload a folder containing an image and a large minified bundle. Both the declined count
+    and the reason list must move, and no file may vanish silently. If the entry count is smaller than the
+    files you picked with no reason attached, that is the silent-omission failure.
+- [ ] Use **Choose archive** and pick one supported container. The control's own `accept` list is
+  `.zip, .tar, .tar.gz, .tgz, .gz, .whl, .jar, .apk, .gem, .nupkg, .vsix, .epub, .ods, .odt, .xlsx, .docx,
+  .pptx`.
+  - Expected: the same walk as a folder upload once the archive is read.
+- [ ] Select a file that is not a container (a `.txt`, or a text file renamed to `.zip`).
+  - Expected: an error naming the file, and **no scan started**. The status panel must stay at its pre-scan
+    state; a page that reports progress over an unreadable intake is claiming a scan it cannot run.
+- [ ] Load a folder whose files sit under a generated or vendored path (`node_modules/**`, a `dist/` build)
+  and note what the coverage list says.
+  - Expected: those files are named with a reason rather than dropped, so the count of what was *not*
+    checked is visible.
+
+### 19.3 Watching a scan without being lied to
+
+- [ ] Start a scan and read *Scan status* while it runs.
+  - Expected: *Running BugPilot rules*, *Reading the upload*, *Checking TypeScript syntax* or *Running deep
+    analysis engines* — the engine's own phase, plus its detail sentence carried through verbatim, for
+    example `Pattern rules: 3 of 4 file(s) checked.`
+  - Expected: the progress bar is **indeterminate** until the engine reports a file total for that stage,
+    and the page says so: *The analyzer has not reported a file total for this stage yet, so no share of the
+    work is shown.* BugPilot's `SessionProgress` has no percentage field, so a bar that glides smoothly from
+    0 to 100 across a whole scan means someone invented a denominator. Report it.
+  - Expected: the bar carries the accessible name `Files read so far`.
+- [ ] Let a scan finish and read the outcome.
+  - Expected one of: *Scan completed*, *Scan incomplete — partial result kept*, *Scan cancelled*,
+    *Upload refused*, *Scan failed*. Those are every status the engine can return; none of them is rendered
+    as success.
+  - Expected: a *partial* result still shows its findings **and** states the shortfall. The result is kept,
+    the gap is not hidden.
+- [ ] Press **Cancel scan** mid-run on a project large enough to still be working.
+  - Expected: status becomes *Scan cancelled*, the bar and any percentage text disappear, and *Findings*
+    returns to a waiting state instead of keeping half a report.
+
+### 19.4 Reading the findings
+
+- [ ] Select a finding row.
+  - Expected: the row is visibly selected and the inspector immediately shows that finding's file, range and
+    source text. Selection is the only link between the two panels, so an inspector that keeps the previous
+    finding is the defect this row exists to find.
+  - Expected: the count line reads `Showing <visible> of <total>` — the total is the report's size, so a
+    filter never quietly shrinks what you think the scan found.
+- [ ] Use the three filters: the severity chips (`Critical`, `High`, `Medium`, `Low`, each a toggle), the
+  **File** select, and the **Search** box whose placeholder says `message, rule or path`.
+  - Expected: the search matches the message, the rule id and the path — not the evidence quote. Typing
+    `aws` finds `bugpilot/secret/aws-access-key`; typing a file name finds everything in it.
+  - Expected: clicking an active severity chip clears that chip (it is a toggle back to all severities), and
+    **Clear filters** appears only while a filter is active.
+  - Expected: a filter that leaves nothing reads *No finding matches these filters. N finding(s) are still in
+    the report.* — never a blank list, which is indistinguishable from "this project is clean".
+  - Expected: with nothing filtered out, the list is grouped by file, worst group first, and inside a group
+    ordered by severity, then file, then line, then id — so a `Critical` on line 9 sits above a `Low` on
+    line 2.
+  - To see it bite: filter to one file, select a finding, then change the file filter to a file that does not
+    contain the selected finding. The inspector must follow the report rather than strand you on a row you
+    can no longer see.
+
+### 19.5 The inspector's honesty conditions
+
+- [ ] Select a finding whose range is inside the held text.
+  - Expected: the reported lines are marked, and any trimmed context is announced in words — for example
+    `2 line(s) above not shown; 3 line(s) below not shown — this file has 12 line(s).` A window that hides
+    lines must say it hid them. With nothing trimmed the caption reads `This file has N line(s); all of them
+    are shown.`
+  - Expected: if the reported range itself does not fit the shown window, the same caption adds `part of the
+    reported range falls outside the shown window`. A finding highlighted off-screen, with no sentence saying
+    so, is the failure this clause exists to catch.
+  - Expected: the file's real text. Every line rendered is a line the intake read.
+- [ ] Select a finding whose reported range falls outside the text the session holds.
+  - Expected: *No reliable location* with a sentence naming the file and the number of lines held, and **no
+    line marked**. This is the panel's whole purpose: an unanchored finding is shown as unanchored rather
+    than pinned to a guessed line.
+- [ ] Select a finding for a file the intake did not keep (a skipped binary).
+  - Expected: *Source text not held* with the file name. Falling back to a neighbouring file's text is a
+    defect.
+
+### 19.6 Proposed corrections
+
+- [ ] Watch the panel settle after a report appears.
+  - Expected: the plan resolves **after** the report. While it is being built each row reads `Checking`;
+    that is the engine's own `prepareFixPlan` call, and it can be refused or fail.
+  - Expected one of four states per finding: *Correction ready*, *No correction* (with the engine's reason
+    when it gave one), *Set aside* (with the collision reason), or the advisory-only note for a rule that
+    advises without proposing. The footer states the split in numbers and ends: *Selecting a correction does
+    not change any file: this workspace does not write or export yet.*
+  - A `Set aside` row whose reason reads `The syntax re-check did not finish within 5000 ms, so the fix did
+    not verify.` is the engine's own budget, not a BugPilot 2.0 defect. That budget belongs to the syntax pass
+    and this increment deliberately did not raise it for the interface; on a busy or slow machine it is the
+    expected outcome for a candidate that needs a grammar reload. Record it as the machine, not the page.
+  - To see it bite: pick a project with an insecure-HTTP URL — that rule advises and proposes no edit. The
+    panel must show the advisory wording and state that BugPilot *has not checked that it applies to your
+    file*. A fix invented to fill the panel is the failure this row tests.
+- [ ] Open a *Correction ready* row and read the diff.
+  - This is the one state in this section that has not been seen in a real browser on the machine that wrote
+    it: the candidate has to clear the syntax re-check inside its own 5000 ms budget, and on a loaded
+    two-logical-CPU host the reload of a grammar overruns it, so every row settles at *Set aside* instead. The
+    rendering is covered by component tests, not by a first-hand look (NT-37). Treat this row as the highest
+    value one here.
+  - Expected: original and proposed code marked `remove` and `add` on the reported lines, with the hunk
+    caption the diff model produces.
+  - Expected: a credential-shaped value in the original text arrives **masked** in the remove row. The
+    candidate carries its own mask spans, so the diff must not re-print the secret it is removing. A full
+    literal in a remove row means the mask was dropped between the engine and the table.
+  - Expected: the verification line says what was done — applied to a copy of the held text and matched back
+    to the reported lines — and that it was *Not applied to your file*.
+- [ ] Tick **Select this correction**, then reload the page.
+  - Expected: the tick is a selection only. Nothing outside this browser changes, the findings are
+    unchanged, and the selection is gone after a reload because it lives in component state.
+  - Expected: no new storage key. Run
+    `Object.keys(localStorage).filter(k => k.startsWith('bugpilot')).length`
+    before and after a whole workspace session: the number must not move, and *Erase local data* must have
+    nothing new to forget.
+
+### 19.7 Keyboard and responsive
+
+- [ ] After a scan finishes, focus lands on the *Findings* heading. Press `Tab` until a finding row is
+  focused, then `ArrowDown`, `ArrowUp`, `Home`, `End`.
+  - Expected: the arrows move focus **and** selection through the rows, and the inspector follows each step.
+    `End` goes to the last row and `Home` to the first; at either end the arrow stops rather than wrapping, so
+    you always know which end you are at.
+  - Expected: a visible focus ring distinct from the selection style, including on a row that is both focused
+    and selected. `outline: none` without a replacement here is a regression, because selection is this page's
+    primary action.
+  - Known tradeoff, stated rather than hidden: every row is a real `<button>`, so `Tab` walks the findings
+    list one row at a time instead of treating it as a single stop. On a report of a few hundred findings that
+    is slow, and arrows are the intended route. If it becomes a problem, the fix is a roving `tabindex` — a
+    behaviour change this increment deliberately did not make.
+- [ ] Operate the page without a mouse: sidebar, **Choose archive**, **Choose folder**, **Select files**,
+  **Cancel scan**, the severity chips, the file select, the search box, the findings list, the correction
+  checkbox, **Clear workspace**.
+  - Expected: each control announces a name that says what it does. Note what an automated pass cannot
+    cover: the tests run axe-core in jsdom with the colour-contrast rule switched off, because jsdom paints
+    no pixels, so **contrast and screen-reader announcements are your job here**.
+- [ ] Resize to about `1200px`, then `760px`, then `420px` wide.
+  - Expected at `1200px`: two columns — intake and status on the left, findings and inspector on the right —
+    with *Proposed corrections* spanning the full width beneath them (`@media (max-width: 1439px)`).
+  - Expected at `760px` and below: one column in reading order — workspace, status, findings, inspector,
+    corrections (`@media (max-width: 900px)`) — and none of the five panels missing from the page.
+  - Expected: the nested scroll regions are released below `900px`, so the **page** scrolls rather than the
+    findings list and the code block. That is deliberate (nested scroll areas fight a touch screen); above
+    `900px` each of those two regions keeps its own scroll and the document must not widen.
+  - Expected: the sidebar collapses as it does on every other page; this page adds no separate small-screen
+    layout beyond that grid.
+- [ ] Switch to the light appearance and repeat 19.4 and 19.5.
+  - Expected: a selected row still differs from an unselected one, `add` still differs from `remove` and from
+    context, and the marked line is still legible. A test enforces that every colour the workspace uses is a
+    theme token; the *combination* is what you are looking at.
+
+### 19.8 What this section does not claim
+
+- The workspace has no export path. A correction can be selected and nothing can be written or downloaded
+  from this page. Do not describe a finding as fixed, applied, or shipped.
+- The deep engines run through the same `analyzeUpload` seam as *Analyze code*, but nothing here re-verifies
+  an engine's output; an engine that declines to load reports that on the *Analyze code* engines table, not
+  in this panel.
+- Screen readers, the physical OS folder picker, Firefox and WebKit, the page's own drag-and-drop handler, and
+  a *Correction ready* row in a real browser are **not** covered by the automated work behind this page, which
+  runs in Chromium and jsdom. They are carried as NT-35 to NT-40 in `docs/KNOWN-RISKS-AND-NOT-TESTED.md`.
+  Completing any row here is first-hand evidence, and recording it as manual is the point.

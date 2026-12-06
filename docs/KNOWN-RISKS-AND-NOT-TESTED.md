@@ -367,3 +367,41 @@ cited in the P18 carrier, cut after these bytes exist.
   F-P18-2 and F-P15-122-1 stay PROPOSED, and the reserved areas hold.
 - No re-pin of the live project index, no ledger §274–§276, no S2 activation, no BugPilot 2.0 work:
   owner-only, and withheld here on purpose.
+
+## Dated addition 2026-12-06: the Version 2 workspace (`/workspace`)
+
+Added on the BugPilot 2.0 UI increment, a child of `df3ccad` on branch
+`qoder/bugpilot-2.0-phase2-complete-project-zip`. The commit that carries these bytes cannot cite its own CI
+run, so it cites the work it measured instead. The carry-forward table above holds 34 rows as of the round that
+wrote it; the six rows below bring the register to 40, and none of those 34 is re-adjudicated here, because
+nothing in this increment touched an engine path.
+
+What the browser did establish, so the rows below read as coverage gaps rather than unknowns. The page was driven
+in Chromium against `npm run preview` on `http://localhost:4173/workspace`, and the served build was attributed by
+content before anything was graded: `index-CKW-hSG5.js`, `index-ciH-C0M9.css`, and a 200 for
+`/assets/WorkspacePage-h0ncgyL7.js`, which exists only in this tree. Those three are the build the browser actually loaded, emitted at 22:17; the commit's own `npm run build` re-emits them as `index-CykvWPRU.js`, `index-C_wkC1TL.css` and `WorkspacePage-QTDKvyex.js`, because the focus rule and the checklist section landed afterwards, and that changes nothing graded above. A 2,113-byte zip was dispatched into
+`#ws-archive-input`, and the shipped intake and analyzer produced the sequence the panel then rendered —
+`Checking archive entries: 10 record(s) read.`, `Extracting: 1 of 4 file(s), 79 B decoded.`,
+`Pattern rules: 0 of 4 file(s) checked.`, `TypeScript syntax: checking src/config.js / src/legacy.js` — with the
+progress bar indeterminate plus its explanatory caption until the engine reported a file total for the stage, and
+`value=0.25` with the share line once it had. The finished scan read *Scan completed* and reported three findings
+grouped by file with `Showing 3 of 3` (one `Critical`, two `Low`). Selecting a finding, by mouse activation and
+again with `ArrowDown`, moved the inspector to `src/config.js` at `LINE 2, COLUMNS 14-44` on the real held text,
+marked. The corrections panel settled on the honest state: `0 READY · 0 SELECTED`, then *No verified correction*
+above the engine's own sentence `The syntax re-check did not finish within 5000 ms, so the fix did not verify.`
+None of that is simulated; each string came from the engine during that run.
+
+| id | subject | source | where | status |
+|---|---|---|---|---|
+| NT-35 | Screen-reader and AT behaviour on the workspace: whether the scan-status region is announced as it changes, whether a selection change is announced at all, and whether the corrections footer reads as a statement rather than noise. The automated pass runs axe-core in jsdom with the colour-contrast rule switched off, so it grades structure, not speech | this round | `docs/MANUAL_TEST_CHECKLIST.md` §19.7 | NOT TESTED |
+| NT-36 | The physical OS folder picker. `showDirectoryPicker()` and the `webkitdirectory` fallback were read in source and their handlers exercised by setting `files` directly; the picker window itself, its cancelled state, and the relative-path shape a real folder arrives with have not been driven by hand | this round | `docs/MANUAL_TEST_CHECKLIST.md` §19.2 | NOT TESTED |
+| NT-37 | A *Correction ready* row in a real browser: the selection control, the `remove`/`add` diff, and a credential-shaped value arriving masked in the remove row. That state is covered by component tests — `src/pages/WorkspacePage.test.tsx` renders it through `prepareFixPlan`, `applyEdits` and `buildReviewDiff` — but on this two-logical-CPU host the live run settled every candidate at *Set aside*, because the engine's own 5000 ms syntax re-check budget was exceeded, so the ready row was never painted in Chromium. No threshold was changed to obtain it | this round | `docs/MANUAL_TEST_CHECKLIST.md` §19.6 | NOT TESTED |
+| NT-38 | Firefox and WebKit for `/workspace`: the one-column layout, the `accept` list a container picker honours, and whether the focus ring survives each engine's default styling. Every observation in this increment is Chromium | this round | `docs/MANUAL_TEST_CHECKLIST.md` §19.7 | NOT TESTED |
+| NT-39 | The page's own drop handler (`onDrop` into `sourcesFromDrop`). The module behind it is covered by `src/features/analyzer/upload/sources.test.ts`; the workspace's wiring, its dragging style, and a folder drop through a real `DataTransfer` were not exercised, because the browser surface stopped answering before that step | this round | `docs/MANUAL_TEST_CHECKLIST.md` §19.2 | NOT TESTED |
+| NT-40 | Rendered responsive layout and forced colours: the `1439px` and `900px` grid rules were read out of `src/App.css` and restated in the checklist, not observed in a painted viewport, and no screenshot was taken — the in-app browser's viewport could not be attached (`NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`) and its script channel later timed out on every route including an untouched one, which is why the layout rows stay manual | this round | `docs/MANUAL_TEST_CHECKLIST.md` §19.7 | NOT TESTED |
+
+Two things this addition deliberately does not claim. The workspace writes nothing and exports nothing, so no row
+above is about a destructive path: the complete-project ZIP export remains on *Analyze code*, and
+`docs/MANUAL_TEST_CHECKLIST.md` §19 says so in its opening paragraph. And the timeout behind NT-37 and NT-40 is
+the same host property already carried as NT-34 — a grammar reload that overruns a fixed budget on a loaded
+machine — so it is recorded as a machine state and a coverage gap, not as a product defect.

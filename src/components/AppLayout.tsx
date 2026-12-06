@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Eraser,
   FileSearch,
+  FolderTree,
   Info,
   LayoutDashboard,
   Moon,
@@ -25,6 +26,7 @@ import { Toast } from './Toast'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/workspace', label: 'Workspace', icon: FolderTree, end: false },
   { to: '/bugs', label: 'Bug log', icon: ClipboardList, end: false },
   { to: '/assistant', label: 'Assistant', icon: Stethoscope, end: false },
   { to: '/analyze', label: 'Analyze code', icon: FileSearch, end: false },
