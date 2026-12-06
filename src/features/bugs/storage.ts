@@ -11,7 +11,7 @@ import {
 import { validateBugDraft, validateSavedDiagnosis } from './validation'
 import { parseOriginFingerprints } from './originFingerprints'
 import { createSampleBugs } from './samples'
-import { resolvePersistentStorage } from '../privacy/storageCore'
+import { ERASE_MARKER_STORAGE_KEY, resolvePersistentStorage } from '../privacy/storageCore'
 
 export const BUGS_STORAGE_KEY = 'bugpilot.bugs.v1'
 export const BUG_RECOVERY_STORAGE_KEY = 'bugpilot.bugs.recovery.v1'
@@ -43,6 +43,21 @@ export type SaveBugsResult =
 
 function getDefaultStorage(): StorageLike | null {
   return resolvePersistentStorage()
+}
+
+/**
+ * Read on the same handle the data key was read on, not on a global resolver. Callers pass their own
+ * storage in tests and in session-only mode, and an erase marker found somewhere else would suppress
+ * seeding for the wrong workspace.
+ */
+function erasureRecorded(target: StorageLike): boolean {
+  try {
+    return target.getItem(ERASE_MARKER_STORAGE_KEY) !== null
+  } catch {
+    // The data key was already read from this handle without throwing, so this is a store behaving
+    // oddly rather than a normal path. Un-erased is the answer that keeps first-run behaviour.
+    return false
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -181,6 +196,13 @@ export function loadBugState(
   }
 
   if (raw === null) {
+    // An absent data key means one of two very different things, and the app has been treating them
+    // as the same: nobody has ever used this browser, or the user just erased everything. Only the
+    // first should produce five sample bugs. Without this check an erase is silently undone the next
+    // time the page loads, and the user is shown data they deleted.
+    if (erasureRecorded(target)) {
+      return { bugs: [], seeded: false, issue: null }
+    }
     const samples = createSampleBugs(now)
     const result = saveBugs(samples, target)
     if (!result.ok) {
