@@ -517,7 +517,13 @@ export interface EraseReport {
   readonly stores: readonly EraseStoreResult[]
   /** Every in-scope store proven empty by a read that could actually be made. */
   readonly verified: boolean
-  /** verified plus a confirmed erase marker. The only state the UI may call "erased". */
+  /**
+   * verified plus a fully confirmed erase marker. The only state the UI may call "erased", and
+   * `partial` is deliberately not a synonym for it: one reachable store refused or lost the write, so
+   * the guard that stops the demo workspace coming back may not survive a reload. An erase whose
+   * stores read empty but whose marker only half landed is a real erase with an incomplete record, and
+   * it has to be surfaced as that rather than as success.
+   */
   readonly complete: boolean
   readonly failures: readonly string[]
   readonly unverifiable: readonly string[]
@@ -607,7 +613,10 @@ export function eraseAllBugPilotData(
     foreignKeys: sweep.foreignKeys,
     stores,
     verified,
-    complete: verified && marker !== 'refused',
+    // A `partial` marker is not a confirmation. Treating anything short of an outright refusal as good
+    // enough let the dialog title a half-recorded erase "Erased and verified", which is the one state
+    // issue #32's "incomplete erasure surfaced honestly" clause is about.
+    complete: verified && marker === 'written',
     failures,
     unverifiable,
     marker,
@@ -616,7 +625,12 @@ export function eraseAllBugPilotData(
   }
 }
 
-/** Records the erase in every reachable local store, then reads it back where it was written. */
+/**
+ * Records the erase in every reachable local store, then reads it back where it was written. The three
+ * outcomes are not interchangeable: `written` means each store handed the value back, `partial` means
+ * one of them did and another threw, and `refused` means none of them confirmed it. Only the first may
+ * be described as a recorded erasure.
+ */
 function writeEraseMarker(): 'written' | 'partial' | 'refused' {
   const value = new Date().toISOString()
   let attempted = 0
@@ -647,4 +661,26 @@ export function hasErasedBefore(storage?: StoragePort): boolean {
       return false
     }
   })
+}
+
+/**
+ * Whether the browser's durable local store — never this tab's in-memory one — holds a recorded erase.
+ *
+ * This is the half `hasErasedBefore` cannot answer in session-only mode: the app's active handle there
+ * is `getEphemeralStorage()`, which dies with the tab, while `writeEraseMarker()` records the erasure
+ * in `localStorage` precisely so it outlives one. A lookup limited to the active handle therefore reads
+ * "never erased" in a brand-new tab and `loadBugState` mistakes the erase for a first visit, writing the
+ * sample reports back over a user's deliberate deletion. Reading it through `realStore` rather than the
+ * global keeps this module's Web Storage access inside the ports the census pins.
+ */
+export function hasPersistedEraseMarker(): boolean {
+  const real = realStore('local')
+  if (real === null) return false
+  try {
+    return real.getItem(ERASE_MARKER_STORAGE_KEY) !== null
+  } catch {
+    // A durable store that will not answer is not evidence of an erase. Un-erased keeps first-run
+    // behaviour, which is the answer that cannot delete anything or claim anything it did not see.
+    return false
+  }
 }

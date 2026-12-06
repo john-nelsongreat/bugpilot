@@ -2442,7 +2442,8 @@ textarea[aria-invalid='true'] {
     grid-template-columns: 1fr auto;
     grid-template-areas:
       'header header'
-      'nav action';
+      'nav action'
+      'erase erase';
     height: auto;
     gap: 0.7rem 1rem;
     padding: 0.85rem 1.1rem;
@@ -2479,8 +2480,31 @@ textarea[aria-invalid='true'] {
     font-size: 0.8rem;
   }
 
+  /* The whole footer block used to be switched off here, and it carried the only erase control the
+     application has: at 980px and below there was no route left to the privacy action issue #32 exists
+     to provide, on any page. The block becomes a row of the compact bar instead — the same single DOM
+     node, the same dialog, reachable by pointer and by Tab from every route. The desktop layout above
+     is untouched. Only the longer sentence gives up its space to make the row fit. */
   .sidebar-footer {
+    grid-area: erase;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.9rem;
+    margin-top: 0;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .local-copy {
     display: none;
+  }
+
+  .sidebar-erase {
+    margin-top: 0;
+    width: auto;
+    padding: 0.52rem 0.75rem;
   }
 
   .main-content {
@@ -2582,7 +2606,8 @@ textarea[aria-invalid='true'] {
   .sidebar {
     grid-template-areas:
       'header header'
-      'nav nav';
+      'nav nav'
+      'erase erase';
     padding: 0.8rem 1rem;
   }
 
@@ -2712,6 +2737,14 @@ textarea[aria-invalid='true'] {
 
   .dialog {
     padding: 1.25rem;
+  }
+
+  /* Both erase lists are a two-column key/value grid, which is the first thing to break once the
+     dialog they belong to is reachable on a phone: a 13rem code column leaves no room for the verdict. */
+  .erase-scope-list li,
+  .erase-result {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
   }
 
   .dialog-actions .button {

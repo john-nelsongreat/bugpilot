@@ -22,6 +22,7 @@ import {
   entriesClearedByErase,
   eraseAllBugPilotData,
   getEphemeralStorage,
+  hasPersistedEraseMarker,
   inventoryStores,
   isSessionOnly,
   probeStores,
@@ -352,6 +353,80 @@ describe('erase through the single authority (R-14 to R-17, AC-17 to AC-21)', ()
       expect(row?.message).toContain('could not be confirmed')
     } finally {
       vi.unstubAllGlobals()
+    }
+  })
+
+  // Slice 1 defect B. `complete` used to ask only that the marker not be `refused`, so an erase that
+  // recorded itself in one local store and lost the write in the other was still handed to the UI as a
+  // complete erasure. Two arms and one variable — whether the durable store takes the write — so the
+  // red below cannot be the work of a rule that was never able to go green.
+  it('calls a half-recorded erase incomplete even when every store read back empty', () => {
+    setSessionOnly(true)
+
+    expect(saveBugs([makeBug({ id: 'marker-control' })]).ok).toBe(true)
+    const control = eraseAllBugPilotData()
+    expect(control.verified).toBe(true)
+    expect(control.marker).toBe('written')
+    expect(control.complete).toBe(true)
+
+    // Back to a visitor who has never erased, so the second arm differs by the write alone.
+    getEphemeralStorage().removeItem(ERASE_MARKER_STORAGE_KEY)
+    window.localStorage.removeItem(ERASE_MARKER_STORAGE_KEY)
+    expect(saveBugs([makeBug({ id: 'marker-arm' })]).ok).toBe(true)
+
+    const original = Storage.prototype.setItem
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      // The in-memory port is a Map and never throws here, so 1 of 2 reachable stores is confirmed.
+      if (key === ERASE_MARKER_STORAGE_KEY && this === window.localStorage) {
+        throw new Error('QuotaExceededError')
+      }
+      original.call(this, key, value)
+    })
+    try {
+      const report = eraseAllBugPilotData()
+      expect(report.marker).toBe('partial')
+      expect(report.verified).toBe(true)
+      expect(report.failures).toEqual([])
+      // Defect B in one line: the stores proved empty, and that is no longer sufficient.
+      expect(report.complete).toBe(false)
+      expect(window.localStorage.getItem(ERASE_MARKER_STORAGE_KEY)).toBeNull()
+      expect(getEphemeralStorage().getItem(ERASE_MARKER_STORAGE_KEY)).not.toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+
+    // With the durable store answering again the same flow is complete, which is the difference between
+    // this guard and a blanket refusal ever to claim success.
+    const again = eraseAllBugPilotData()
+    expect(again.marker).toBe('written')
+    expect(again.complete).toBe(true)
+  })
+
+  // Slice 1 defect C: the lookup `loadBugState` depends on has to be able to see a marker that outlived
+  // the tab which wrote it, without ever mistaking this tab's memory for durable storage.
+  it('reads a persisted marker out of the durable store and never out of this tab memory', () => {
+    expect(hasPersistedEraseMarker()).toBe(false)
+    getEphemeralStorage().setItem(ERASE_MARKER_STORAGE_KEY, '2026-12-06T00:00:00.000Z')
+    expect(hasPersistedEraseMarker()).toBe(false)
+    getEphemeralStorage().removeItem(ERASE_MARKER_STORAGE_KEY)
+    window.localStorage.setItem(ERASE_MARKER_STORAGE_KEY, '2026-12-06T00:00:00.000Z')
+    expect(hasPersistedEraseMarker()).toBe(true)
+    window.localStorage.removeItem(ERASE_MARKER_STORAGE_KEY)
+    expect(hasPersistedEraseMarker()).toBe(false)
+
+    // No browser means no durable store, and the answer stays false rather than falling back to the
+    // in-memory port, which would report an erase the browser never recorded.
+    vi.stubGlobal('window', undefined)
+    try {
+      getEphemeralStorage().setItem(ERASE_MARKER_STORAGE_KEY, '2026-12-06T00:00:00.000Z')
+      expect(hasPersistedEraseMarker()).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+      getEphemeralStorage().removeItem(ERASE_MARKER_STORAGE_KEY)
     }
   })
 

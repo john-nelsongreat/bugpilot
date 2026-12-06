@@ -79,6 +79,13 @@ export function EraseDataDialog({
   const cleared = entriesClearedByErase()
   const retained = describeRetention()
   const complete = report?.complete === true
+  // `complete` already requires a fully recorded marker, so a report that proved every store empty
+  // without being complete is the one state where the erase happened and its record did not. Calling
+  // that "Erased and verified" is the dishonesty this round exists to remove: the data is genuinely
+  // gone, but nothing guarantees the demo workspace stays gone, and the user has to be told which of
+  // the two they are looking at.
+  const markerUnconfirmed = report !== null && report.marker !== 'written'
+  const recordedNotConfirmed = report !== null && report.verified && !complete
 
   return (
     <div
@@ -105,13 +112,23 @@ export function EraseDataDialog({
         </button>
 
         <span className="dialog-icon" aria-hidden="true">
-          {complete ? <CheckCircle2 size={22} /> : <Eraser size={22} />}
+          {complete ? (
+            <CheckCircle2 size={22} />
+          ) : markerUnconfirmed ? (
+            <AlertTriangle size={22} />
+          ) : (
+            <Eraser size={22} />
+          )}
         </span>
 
         {report ? (
           <>
             <h2 id="erase-dialog-title">
-              {complete ? 'Erased and verified' : 'Erase was not completed'}
+              {complete
+                ? 'Erased and verified'
+                : recordedNotConfirmed
+                  ? 'Data erased, but the erase was not recorded'
+                  : 'Erase was not completed'}
             </h2>
             {/* role=status on the summary, not on the list: an explicit role would replace the list
                 semantics, and the per-store rows are the part that benefits from being a list. */}
@@ -122,7 +139,9 @@ export function EraseDataDialog({
             >
               {complete
                 ? `Every one of the ${report.stores.length} storage entries BugPilot owns was read back after removal and found empty. ${report.foreignKeys === 0 ? 'Nothing belonging to another app was touched.' : `${report.foreignKeys} unregistered bugpilot-named ${report.foreignKeys === 1 ? 'key was' : 'keys were'} left exactly where they are, because they are not BugPilot's to delete.`}`
-                : 'BugPilot only says "erased" when it has read the stores back. It could not do that here, so treat the data as still present.'}
+                : recordedNotConfirmed
+                  ? `All ${report.stores.length} storage entries BugPilot owns were read back after removal and found empty, so your reports are gone from this browser. What did not finish is the record that says so: ${report.marker === 'partial' ? 'this browser confirmed the erase marker in one storage area and not in the other' : 'this browser refused the erase marker outright'}. That marker is the only thing that tells BugPilot you erased rather than never arrived, so the sample workspace may come back the next time this page loads. None of your own data returns with it.`
+                  : 'BugPilot only says "erased" when it has read the stores back. It could not do that here, so treat the data as still present.'}
             </p>
 
             <ul className="erase-results" aria-label="Post-erasure verification">
@@ -134,7 +153,9 @@ export function EraseDataDialog({
               ))}
             </ul>
 
-            {report.failures.length > 0 || report.unverifiable.length > 0 ? (
+            {report.failures.length > 0 ||
+            report.unverifiable.length > 0 ||
+            markerUnconfirmed ? (
               <p className="field-error dialog-error" role="alert">
                 {report.failures.length > 0
                   ? `Still holding data: ${report.failures.join(', ')}. `
@@ -142,8 +163,15 @@ export function EraseDataDialog({
                 {report.unverifiable.length > 0
                   ? `Could not be confirmed: ${report.unverifiable.join(', ')}. `
                   : ''}
-                {report.marker === 'refused'
-                  ? 'This browser also refused to record the erasure, so sample reports may come back on the next visit.'
+                {/* The marker is a separate failure from the stores: an erase can empty every entry and
+                    still leave nothing behind that keeps the samples from returning. It used to be
+                    reported only alongside a store failure, so the half-written case had no alert at all. */}
+                {markerUnconfirmed
+                  ? report.verified
+                    ? 'The erase marker could not be fully confirmed, so the guard that keeps the demo workspace from returning may not survive a reload.'
+                    : report.marker === 'partial'
+                      ? 'Part of this browser also refused to record the erasure, so sample reports may come back on the next visit.'
+                      : 'This browser also refused to record the erasure, so sample reports may come back on the next visit.'
                   : ''}
               </p>
             ) : null}

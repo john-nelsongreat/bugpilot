@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BUG_RECOVERY_STORAGE_KEY,
   BUGS_STORAGE_KEY,
@@ -6,6 +6,12 @@ import {
   saveBugs,
   type StorageLike,
 } from './storage'
+import {
+  ERASE_MARKER_STORAGE_KEY,
+  SESSION_ONLY_STORAGE_KEY,
+  getEphemeralStorage,
+  setSessionOnly,
+} from '../privacy/storageCore'
 import { FIELD_LIMITS, validateBugDraft } from './validation'
 import { makeBug, makeSavedDiagnosis } from '../../test/factories'
 
@@ -265,5 +271,78 @@ describe('saveBugs', () => {
     if (!result.ok) {
       expect(result.message).toMatch(/save|storage|quota/i)
     }
+  })
+})
+
+describe('the erase marker after a reload (slice 1 defect C)', () => {
+  // Scoped inside this block so the file's existing cases keep running exactly as they did: they
+  // inject their own handle and never touch these keys.
+  beforeEach(() => {
+    // Every case starts as a tab that has just been loaded. setup.ts clears Web Storage between
+    // tests, but the session-only port is module state that no Web Storage clear reaches, and the
+    // cases above leave workspace data in it.
+    const ephemeral = getEphemeralStorage()
+    for (const key of ephemeral.keys()) ephemeral.removeItem(key)
+    for (const key of [ERASE_MARKER_STORAGE_KEY, SESSION_ONLY_STORAGE_KEY]) {
+      window.localStorage.removeItem(key)
+      window.sessionStorage.removeItem(key)
+    }
+  })
+
+  it('does not reseed the samples after a reload in session-only mode', () => {
+    setSessionOnly(true)
+    // A reload in this mode: the reports were never durable, so they are gone with the tab's memory,
+    // and the only trace of the erase left in the browser is the marker the erase wrote to the
+    // durable store. The loader used to ask the in-memory handle alone, found nothing, and read that
+    // as a first visit.
+    window.localStorage.setItem(ERASE_MARKER_STORAGE_KEY, '2026-12-06T00:00:00.000Z')
+
+    const loaded = loadBugState()
+
+    expect(loaded.seeded).toBe(false)
+    expect(loaded.bugs).toEqual([])
+    expect(loaded.issue).toBeNull()
+    // And the fix reads a flag, not content: the reports stay out of durable storage either way.
+    expect(window.localStorage.getItem(BUGS_STORAGE_KEY)).toBeNull()
+    expect(getEphemeralStorage().getItem(BUGS_STORAGE_KEY)).toBeNull()
+  })
+
+  it('still seeds in session-only mode when no erase was ever recorded', () => {
+    // Without this arm the test above would pass for the wrong reason — a gate that never seeds
+    // cannot tell an erase from a first visit.
+    setSessionOnly(true)
+    expect(window.localStorage.getItem(ERASE_MARKER_STORAGE_KEY)).toBeNull()
+
+    const loaded = loadBugState()
+
+    expect(loaded.seeded).toBe(true)
+    expect(loaded.bugs.length).toBeGreaterThan(0)
+    expect(getEphemeralStorage().getItem(BUGS_STORAGE_KEY)).not.toBeNull()
+    expect(window.localStorage.getItem(BUGS_STORAGE_KEY)).toBeNull()
+  })
+
+  it('leaves an injected handle the only authority outside session-only mode', () => {
+    // The durable marker exists in the browser, but this caller asked about its own store in the
+    // default mode, where the active handle is the durable store and needs no second look. A
+    // second look fired here would suppress seeding for a workspace the caller never chose.
+    window.localStorage.setItem(ERASE_MARKER_STORAGE_KEY, '2026-12-06T00:00:00.000Z')
+    const storage = createMemoryStorage()
+
+    const loaded = loadBugState(storage)
+
+    expect(loaded.seeded).toBe(true)
+    expect(loaded.bugs.length).toBeGreaterThan(0)
+  })
+
+  it('honours a marker that only the active handle holds, with no durable read at all', () => {
+    setSessionOnly(true)
+    getEphemeralStorage().setItem(ERASE_MARKER_STORAGE_KEY, '2026-12-06T00:00:00.000Z')
+
+    const loaded = loadBugState()
+
+    expect(loaded.seeded).toBe(false)
+    expect(loaded.bugs).toEqual([])
+    // Proves the first authority short-circuits: nothing durable was consulted or written.
+    expect(window.localStorage.getItem(ERASE_MARKER_STORAGE_KEY)).toBeNull()
   })
 })
