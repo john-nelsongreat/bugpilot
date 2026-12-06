@@ -46,12 +46,43 @@ const UINT32_MAX = 0xffffffff
 const UINT16_MAX = 0xffff
 
 const EXTRA_ZIP64 = 0x0001
-const EXTRA_UNICODE_PATH = 0x7855
+/**
+ * PKWARE APPNOTE 6.3.10 §4.6.9 gives the Unicode Path extra field the id `0x7075` and lays it out as
+ * Version(1) + NameCRC32(4) + UnicodeName(variable), where the checksum covers the File Name field of
+ * the header the field hangs off. §4.5.2's table assigns `0x7855` to the Info-ZIP UNIX (new) field,
+ * which carries uid/gid and says nothing about a name, so it is walked past rather than read as one.
+ */
+const EXTRA_UNICODE_PATH = 0x7075
+/** §4.6.9 defines version 1 and says a reader SHOULD NOT use the field if it names another version. */
+const UNICODE_PATH_VERSION = 1
 
 const FLAG_ENCRYPTED = 0x0001
-const FLAG_STRONG_ENCRYPTION = 0x0004 | 0x0040
+/**
+ * §4.4.4 puts strong encryption on bit 6 (and requires bit 0 alongside it). Bits 1-2 are DEFLATE
+ * compression *options*: a conforming compressor may set them to describe how it compressed, and they
+ * are undefined for other methods. Masking them as encryption refuses archives any real deflate
+ * writer is allowed to produce, so they get their own constant and no refusal.
+ */
+const FLAG_STRONG_ENCRYPTION = 0x0040
+const FLAG_DEFLATE_OPTIONS = 0x0002 | 0x0004
 const FLAG_DATA_DESCRIPTOR = 0x0008
 const FLAG_NAME_IS_UTF8 = 0x0800
+/** §4.4.13: the central record's encrypted values mask the local ones, which is a difference in itself. */
+const FLAG_ENCRYPTED_CENTRAL_VALUES = 0x2000
+/**
+ * The bits that decide how a member's bytes must be read. A local header and a central record that
+ * disagree about any of them describe two different files, which is the whole reason the local header
+ * is opened instead of trusted. Bits 1-2 belong because they describe the stream; bit 5 (compressed
+ * data patched) and bit 14 (encrypted header) are outside what this module reads at all, so a
+ * disagreement there is still not something the verifier can grade byte by byte.
+ */
+const FLAG_LOCAL_CENTRAL_MUST_AGREE =
+  FLAG_ENCRYPTED |
+  FLAG_DEFLATE_OPTIONS |
+  FLAG_DATA_DESCRIPTOR |
+  FLAG_STRONG_ENCRYPTION |
+  FLAG_NAME_IS_UTF8 |
+  FLAG_ENCRYPTED_CENTRAL_VALUES
 
 const UNIX_FILE_TYPE_MASK = 0xf000
 const UNIX_SYMBOLIC_LINK = 0xa000
@@ -494,6 +525,8 @@ export function verifyZipArchive(
         const size = field.getUint16(2, true)
         if (cursor + 4 + size > extra.length) bail('corrupt_central_directory', `record ${index} has a truncated extra field`)
         if (headerId === EXTRA_ZIP64 && zip64Body === null) zip64Body = extra.subarray(cursor + 4, cursor + 4 + size)
+        // Only `0x7075` carries a name. The `0x7855` Info-ZIP UNIX field, which an earlier revision of
+        // this module read as one, is walked past by the loop's own arithmetic like any other metadata.
         if (headerId === EXTRA_UNICODE_PATH && unicodeBody === null) {
           unicodeBody = size >= 4 ? extra.subarray(cursor + 4, cursor + 4 + size) : null
         }
@@ -535,17 +568,21 @@ export function verifyZipArchive(
       // every other hostile name in the same directory behind the first one, and the rest of the
       // record is already parsed. `shapeRefusal` below carries the code.
 
-      // The Info-ZIP unicode path field carries the real name behind a legacy placeholder, and a
-      // four-byte checksum says whether the placeholder still describes it. The layout is the one the
-      // reader uses: checksum first, then the UTF-8 name. A mismatch means the pair was forged, so the
-      // field is ignored and the header bytes the offsets were built from remain the graded name.
-      let resolvedName = rawName
-      if (unicodeBody !== null && unicodeBody.length >= 5) {
-        const body = viewOf(unicodeBody)
-        const guard = body.getUint32(0, true)
-        const candidate = decodeEntryName(unicodeBody.subarray(4), FLAG_NAME_IS_UTF8)
-        if (candidate !== '' && guard === crc32Finish(crc32(nameBytes))) resolvedName = candidate
-      }
+      // The Unicode Path field carries the real name behind a legacy placeholder, and a checksum over
+      // the header bytes says whether the placeholder still describes it. §4.6.9 orders the field as
+      // version, checksum, name. An unknown version or a checksum that does not match means the field
+      // is ignored for naming: the header bytes every offset in the archive was built from stay the
+      // graded name.
+      const unicodeField = readUnicodePathField(unicodeBody, nameBytes)
+      let resolvedName = unicodeField === null || !unicodeField.believable ? rawName : unicodeField.name
+      // The other half of the rule, and the half a caller depends on. A consumer that honours `0x7075`
+      // unpacks under the rejected spelling, so an archive that hides an unsafe name behind a bad
+      // checksum cannot be certified either. Preferring the safe header bytes is not the same as
+      // proving the archive only ever names that file.
+      const alternativeRefusal =
+        unicodeField === null || unicodeField.believable
+          ? null
+          : (relativePathRefusal(unicodeField.name) ?? reservedDeviceNameRefusal(unicodeField.name))
 
       // R-07 is a rule about what may be *written*, so it is judged on the name the archive actually
       // carries. The reader folds backslashes because Windows writers emit them; a verifier that
@@ -558,7 +595,9 @@ export function verifyZipArchive(
           // problem: the other records still get graded.
           nameBytes.length === 0
           ? 'corrupt_central_directory'
-          : (relativePathRefusal(resolvedName) ?? reservedDeviceNameRefusal(resolvedName))
+          : (relativePathRefusal(resolvedName) ??
+            reservedDeviceNameRefusal(resolvedName) ??
+            alternativeRefusal)
       const normalised = normalizeEntryName(resolvedName)
 
       const duplicateAt = seenRaw.get(normalised)
@@ -698,12 +737,28 @@ export function verifyZipArchive(
       if (record.refusal !== null) push(record.refusal)
       for (const code of hiddenRefusals.get(key) ?? []) push(code)
       if (record.flags & FLAG_ENCRYPTED) push('encrypted_entry')
+      // Only bit 6. Bits 1-2 are the deflate compression options the writer may advertise, so an
+      // archive carrying them is ordinary and gets read.
       if (record.flags & FLAG_STRONG_ENCRYPTION) push('encrypted_entry')
+      // Bit 13 says the numbers in this record are not the numbers: an archive that encrypts the values
+      // in the index keeps the real checksum and sizes in a field this pass does not read, so grading
+      // the visible ones would be certifying placeholders.
+      if (record.flags & FLAG_ENCRYPTED_CENTRAL_VALUES) push('encrypted_entry')
       const unixType = (record.externalAttrs & UNIX_FILE_TYPE_MASK) >>> 0
       const isDirectory =
         record.name.endsWith('/') ||
         (record.externalAttrs & DOS_DIRECTORY_BIT) !== 0 ||
         unixType === UNIX_DIRECTORY
+      // §4.3.8: a directory record MUST NOT carry file data, so its two sizes and its checksum are
+      // zero by definition. A folder entry that claims bytes is where an archive parks an unverified
+      // payload, because nothing below reads a directory's data and the manifest comparison skips
+      // folders too — the bytes would be counted as verified without ever being checked.
+      if (
+        isDirectory &&
+        (record.compressedSize !== 0 || record.uncompressedSize !== 0 || record.crc !== 0)
+      ) {
+        push('corrupt_central_directory')
+      }
       const isSymlink = unixType === UNIX_SYMBOLIC_LINK
       const isSpecial = !isDirectory && !isSymlink && unixType !== 0 && unixType !== 0o100000
       if (isSymlink) push('symlink_entry')
@@ -716,8 +771,9 @@ export function verifyZipArchive(
 
       // A name the archive itself declares is cross-checked against the local header, because a
       // reader that trusts the central directory alone will happily unpack a member the writer never
-      // meant to put there.
-      const local = checkLocalHeader(bytes, record)
+      // meant to put there. The index's own start position is the bound: §4.3.6 puts every member's
+      // header, data and descriptor before it, so a range that reaches into the index is not a member.
+      const local = checkLocalHeader(bytes, record, cdOffset)
       for (const code of local.codes) push(code)
 
       if (!isDirectory) {
@@ -942,8 +998,27 @@ export function verifyZipArchive(
 }
 
 function unicodeBodyContainsNull(body: Uint8Array | null): boolean {
-  if (body === null || body.length < 5) return false
-  return body.subarray(4).includes(0)
+  if (body === null || body.length < 6) return false
+  return body.subarray(5).includes(0)
+}
+
+/**
+ * Read a `0x7075` Unicode Path field the way §4.6.9 writes it: Version(1) + NameCRC32(4) + UTF-8 name.
+ * `believable` is true only when the version is the one the specification defines and the checksum
+ * covers the header name bytes the field claims to describe. The decoded name comes back either way,
+ * because a verifier has to be able to say what a downstream reader might follow even when it declines
+ * to follow it itself.
+ */
+function readUnicodePathField(
+  body: Uint8Array | null,
+  nameBytes: Uint8Array,
+): { name: string; believable: boolean } | null {
+  if (body === null || body.length < 5) return null
+  const name = decodeEntryName(body.subarray(5), FLAG_NAME_IS_UTF8)
+  if (name === '') return null
+  if (body[0] !== UNICODE_PATH_VERSION) return { name, believable: false }
+  const guard = viewOf(body).getUint32(1, true)
+  return { name, believable: guard === crc32Finish(crc32(nameBytes)) }
 }
 
 function reservedDeviceNameRefusal(name: string): ArchiveRefusalCode | 'reserved_device_name' | null {
@@ -959,10 +1034,12 @@ interface LocalCheck {
 
 /**
  * The local header is the only place a reader can see the byte offset the member data starts at, so
- * it is checked rather than trusted: a name, method or size that disagrees with the central directory
- * means the two records describe different files.
+ * it is checked rather than trusted: a name, method, flag or size that disagrees with the central
+ * directory means the two records describe different files. `centralDirectoryStart` bounds the walk
+ * because §4.3.6 puts a member's header, data and descriptor all before the index — bytes inside the
+ * index belong to no member, however well they are formed.
  */
-function checkLocalHeader(bytes: Uint8Array, record: CentralRecord): LocalCheck {
+function checkLocalHeader(bytes: Uint8Array, record: CentralRecord, centralDirectoryStart: number): LocalCheck {
   const codes: ZipVerifyCode[] = []
   const offset = record.localHeaderOffset
   if (offset < 0 || offset + LOCAL_HEADER_SIZE > bytes.length) {
@@ -971,6 +1048,12 @@ function checkLocalHeader(bytes: Uint8Array, record: CentralRecord): LocalCheck 
   }
   const head = viewOf(bytes.subarray(offset))
   if (head.getUint32(0, true) !== SIG_LOCAL_HEADER) {
+    codes.push('corrupt_local_header')
+    return { codes, dataStart: null, dataEnd: null }
+  }
+  // Checked after the signature so a record pointing at the index reports the one defect it has: the
+  // bytes there may be a perfectly good local header, planted where no entry may live.
+  if (offset >= centralDirectoryStart) {
     codes.push('corrupt_local_header')
     return { codes, dataStart: null, dataEnd: null }
   }
@@ -986,15 +1069,31 @@ function checkLocalHeader(bytes: Uint8Array, record: CentralRecord): LocalCheck 
   const localFlags = head.getUint16(6, true)
   const localMethod = head.getUint16(8, true)
   const localName = bytes.subarray(localNameStart, localNameEnd)
-  // Compared as bytes, not as decoded text: a `0x7855` field legitimately replaces the central
+  // Compared as bytes, not as decoded text: a `0x7075` field legitimately replaces the central
   // directory's spelling, and the local header still carries the legacy bytes. Comparing the
   // resolved name would refuse every archive written that way, and comparing bytes catches the
   // forgery that matters — two headers naming different files.
   if (!sameBytes(localName, record.nameBytes)) codes.push('local_central_disagreement')
-  if ((localFlags & FLAG_NAME_IS_UTF8) !== (record.flags & FLAG_NAME_IS_UTF8)) {
+  // Every bit that changes how the bytes must be read, not only the UTF-8 flag: an encryption bit or a
+  // data-descriptor bit set on one side of the pair alone describes a different member, and a reader
+  // following the local header would extract it under semantics this pass never graded.
+  if ((localFlags & FLAG_LOCAL_CENTRAL_MUST_AGREE) !== (record.flags & FLAG_LOCAL_CENTRAL_MUST_AGREE)) {
     codes.push('local_central_disagreement')
   }
   if (localMethod !== record.method) codes.push('local_central_disagreement')
+
+  // A streaming reader meets the name here first and never looks at the index, so the field is graded
+  // in this header too. Believed, it has to agree with the name the central directory settled on;
+  // rejected, it still cannot be waved through when it names something unsafe.
+  const localField = readUnicodePathField(localUnicodePathBody(bytes, localNameEnd, localExtraLength), localName)
+  if (localField !== null) {
+    if (localField.believable) {
+      if (localField.name !== record.rawName) codes.push('local_central_disagreement')
+    } else {
+      const unsafe = relativePathRefusal(localField.name) ?? reservedDeviceNameRefusal(localField.name)
+      if (unsafe !== null) codes.push(unsafe)
+    }
+  }
 
   // Bit 3 says the real crc and sizes follow the data instead of sitting in this header, so their
   // absence here is the documented shape rather than a disagreement.
@@ -1032,7 +1131,36 @@ function checkLocalHeader(bytes: Uint8Array, record: CentralRecord): LocalCheck 
     codes.push('archive_truncated')
     return { codes, dataStart: null, dataEnd: null }
   }
+  // The data range itself, after the truncation question is settled: bytes from here on belong to the
+  // index, so a member whose payload runs into them is being verified against records that name other
+  // members. A descriptor that follows the data is the one part of the entry this rule does not bound;
+  // it is graded by its own signature and numbers above, which is what makes it identifiable at all.
+  if (dataStart + record.compressedSize > centralDirectoryStart) {
+    codes.push('corrupt_local_header')
+    return { codes, dataStart: null, dataEnd: null }
+  }
   return { codes, dataStart, dataEnd: dataStart + record.compressedSize }
+}
+
+/**
+ * Find a Unicode Path field inside a local header's extra area. A field this walk cannot make sense of
+ * is not a finding: the specification hands extra-field ids to other documents, and refusing every
+ * archive whose local extra carries somebody else's metadata would be inventing a defect. So the scan
+ * is tolerant and returns null, while a well-formed hostile field is still caught.
+ */
+function localUnicodePathBody(bytes: Uint8Array, at: number, length: number): Uint8Array | null {
+  const end = at + length
+  if (length < 4 || end > bytes.length) return null
+  const view = viewOf(bytes.subarray(at, end))
+  let cursor = 0
+  while (cursor + 4 <= length) {
+    const headerId = view.getUint16(cursor, true)
+    const size = view.getUint16(cursor + 2, true)
+    if (cursor + 4 + size > length) return null
+    if (headerId === EXTRA_UNICODE_PATH) return bytes.subarray(at + cursor + 4, at + cursor + 4 + size)
+    cursor += 4 + size
+  }
+  return null
 }
 
 /**

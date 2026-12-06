@@ -65,6 +65,12 @@ export interface StoragePort {
 export interface ClearAllResult {
   readonly removed: readonly string[]
   readonly absent: readonly string[]
+  /**
+   * In-scope entries the sweep could not even look at. A registered backend whose `list()` throws is
+   * blind, not empty, so its entry belongs here rather than in `absent`: claiming "held nothing" on the
+   * strength of an exception is how a failed enumeration becomes a successful-looking erase.
+   */
+  readonly unproven: readonly string[]
   readonly foreignKeys: number
 }
 
@@ -185,6 +191,7 @@ export function clearAllBugPilotData(
 ): ClearAllResult {
   const removed: string[] = []
   const absent: string[] = []
+  const unproven: string[] = []
   const foreign = new Set<string>()
   const cleared = entries.filter(inEraseScope)
 
@@ -221,9 +228,9 @@ export function clearAllBugPilotData(
     }
   }
 
-  sweepRegisteredStores(cleared, removed, absent)
+  sweepRegisteredStores(cleared, removed, absent, unproven)
 
-  return { removed, absent, foreignKeys: foreign.size }
+  return { removed, absent, unproven, foreignKeys: foreign.size }
 }
 
 /**
@@ -271,8 +278,18 @@ export function entriesClearedByErase(): readonly StorageEntry[] {
  * Storage. The loop is driven by the registry, not by the store's own list, so a backend cannot
  * widen or narrow the erase scope by what it chooses to report; its list is only evidence of what is
  * left afterwards.
+ *
+ * A backend that cannot answer that list is a different case from a backend that answers it with
+ * nothing. Removal needs names, so a throw leaves the entry untouched and unknowable: it goes to
+ * `unproven`, and never to `absent`, because "I could not look" must not be reported as "it held
+ * nothing" — that substitution is what would let a blind sweep certify a successful erase.
  */
-function sweepRegisteredStores(cleared: readonly StorageEntry[], removed: string[], absent: string[]): void {
+function sweepRegisteredStores(
+  cleared: readonly StorageEntry[],
+  removed: string[],
+  absent: string[],
+  unproven: string[],
+): void {
   for (const entry of cleared) {
     if (entry.medium !== 'file' && entry.medium !== 'object') continue
     const stores = registeredStores.filter((store) => store.medium === entry.medium)
@@ -281,25 +298,36 @@ function sweepRegisteredStores(cleared: readonly StorageEntry[], removed: string
       continue
     }
     let took = false
+    let blind = false
     for (const store of stores) {
-      for (const name of matchingNames(store, entry)) {
+      const names = matchingNames(store, entry)
+      if (names === null) {
+        blind = true
+        continue
+      }
+      for (const name of names) {
         store.remove(name)
         removed.push(`${store.id}:${name}`)
         took = true
       }
     }
-    if (!took) absent.push(entry.key)
+    if (blind) unproven.push(entry.key)
+    else if (!took) absent.push(entry.key)
   }
 }
 
-function matchingNames(store: RegisteredStore, entry: StorageEntry): string[] {
-  let names: string[] = []
+/**
+ * The names a backend admits to for this entry, or null when the backend could not be asked. Callers
+ * must treat null as "unknown": an empty array means it was asked and it said nothing.
+ */
+function matchingNames(store: RegisteredStore, entry: StorageEntry): string[] | null {
+  let names: string[]
   try {
     names = store.list()
   } catch {
-    // A store that cannot enumerate contributes no names; verification catches the leftovers.
-    return []
+    return null
   }
+  if (!Array.isArray(names)) return null
   const hits = entry.prefix ? names.filter((name) => name.startsWith(entry.key)) : names.filter((name) => name === entry.key)
   return hits.sort()
 }
@@ -324,8 +352,23 @@ function ownedNames(entry: StorageEntry): { reachable: boolean; names: string[];
       return { reachable: false, names: [], note: 'no backend is registered for this medium' }
     }
     const names: string[] = []
+    const blind: string[] = []
     for (const store of stores) {
-      for (const name of matchingNames(store, entry)) names.push(store.id + ':' + name)
+      const found = matchingNames(store, entry)
+      if (found === null) {
+        blind.push(store.id)
+        continue
+      }
+      for (const name of found) names.push(store.id + ':' + name)
+    }
+    if (blind.length > 0) {
+      // An exception is not an empty listing. Answering `reachable: true` with no names would hand the
+      // read-back its own proof, so the unknown has to survive into the verdict instead.
+      return {
+        reachable: false,
+        names: names.sort(),
+        note: blind.join(', ') + ' could not enumerate its members',
+      }
     }
     return {
       reachable: true,
@@ -450,9 +493,26 @@ export interface RetentionRow {
  */
 export function describeRetention(): RetentionRow[] {
   const probes = new Map(probeStores().map((row) => [row.id, row]))
+  const sessionOnly = isSessionOnly()
   const rows: RetentionRow[] = []
   for (const medium of ['local', 'session'] as const) {
     const probe = probes.get('web-storage:' + medium)
+    if (medium === 'local' && sessionOnly) {
+      // The row has to describe where the app is actually keeping the bytes, and under session-only
+      // that is the in-memory store: `resolvePersistentStorage()` never hands the feature domains a
+      // Web Storage handle. Saying "survives a reload" here would overstate retention for data that a
+      // refresh already destroyed, which is the same class of dishonesty as an unverified erase.
+      rows.push({
+        scope: 'Web Storage (local)',
+        medium,
+        retention: 'this-tab-only',
+        durable: false,
+        statement:
+          'Session-only is on, so this data is held in memory for this tab and a reload discards it. ' +
+          'Anything written to browser storage before session-only was turned on stays there until the erase removes it or the browser evicts it.',
+      })
+      continue
+    }
     if (probe?.writable !== true) {
       rows.push({
         scope: 'Web Storage (' + medium + ')',
@@ -575,6 +635,23 @@ export function eraseAllBugPilotData(
       }
     }
     if ((was?.names.length ?? 0) === 0) {
+      // Both remaining verdicts say something about what the store held *before* the sweep, so the
+      // pre-erase read has to have actually happened. A backend that threw during the sweep was blind
+      // then too, and "it held nothing" built on a read that never took place is the same lie as a
+      // clean erase built on an empty inventory nobody could take.
+      if (was === undefined || !was.reachable) {
+        return {
+          key: entry.key,
+          medium: entry.medium,
+          kind: entry.kind,
+          verdict: 'unverifiable',
+          observed,
+          message:
+            entry.key + ': ' +
+            (was?.note ?? 'no reachable store') +
+            ', so what it held before the erase was never observed.',
+        }
+      }
       return {
         key: entry.key,
         medium: entry.medium,
@@ -602,14 +679,22 @@ export function eraseAllBugPilotData(
   // The sweep's own list only proves that `removeItem` did not throw. Anything the read-back could
   // not confirm is dropped from the claim, so no consumer can render a name as gone while another
   // field of the same report says it is still there.
-  const unproven = stores
-    .filter((row) => row.verdict === 'failed' || row.verdict === 'unverifiable')
-    .map((row) => row.key)
+  // The sweep's own blind list joins the verdict-derived one: an entry the backend refused to
+  // enumerate must not be able to appear as "held nothing" in one field while another says its
+  // emptiness was never confirmed.
+  const unproven = [
+    ...new Set([
+      ...stores
+        .filter((row) => row.verdict === 'failed' || row.verdict === 'unverifiable')
+        .map((row) => row.key),
+      ...sweep.unproven,
+    ]),
+  ]
   const removed = sweep.removed.filter((name) => !claimedByUnproven(name, unproven))
 
   return {
     removed,
-    absent: sweep.absent,
+    absent: sweep.absent.filter((key) => !unproven.includes(key)),
     foreignKeys: sweep.foreignKeys,
     stores,
     verified,

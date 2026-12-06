@@ -242,6 +242,32 @@ describe('names in the wild', () => {
     expect(result.refusal).toBeNull()
     expect(result.entries[0].name.length).toBe('projeto cálculos/main.py'.length)
   })
+
+  it('ignores a unicode path field claiming a version that was never defined', async () => {
+    // §4.6.9 defines version 1 and nothing else, and orders the body as version, checksum, name. A field
+    // announcing another version has not been agreed with any reader, so it names nothing: the header's
+    // own spelling is what gets unpacked, exactly as it was before the field existed.
+    const ascii = new TextEncoder().encode('projeto c')
+    const tail = new TextEncoder().encode('lculos/main.py')
+    const rawName = Uint8Array.of(...ascii, 0xef, ...tail)
+    const bytes = buildZip(
+      [
+        {
+          name: 'projeto cálculos/main.py',
+          content: BMI,
+          cp437Name: true,
+          unicodePathName: '../elsewhere/main.py',
+          unicodePathVersion: 2,
+        },
+      ],
+      { rawNames: { 'projeto cálculos/main.py': rawName } },
+    )
+    const result = await readArchive(bytes)
+
+    expect(result.refusal).toBeNull()
+    expect(result.entries[0].name.length).toBe('projeto cálculos/main.py'.length)
+    expect(result.entries[0].name).not.toContain('elsewhere')
+  })
 })
 
 describe('the junk macOS Archive Utility and Windows Explorer leave behind', () => {

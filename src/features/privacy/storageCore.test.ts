@@ -501,6 +501,156 @@ describe('erase through the single authority (R-14 to R-17, AC-17 to AC-21)', ()
     expect(inventoryStores([orphan])[0].reachable).toBe(false)
   })
 
+  it('reports a backend that cannot enumerate as unverifiable, never as an empty store', () => {
+    const held = new Map([['staged/report.zip', 'not text']])
+    const unregister = registerStore({
+      id: 'blind-file-store',
+      medium: 'file',
+      list: () => {
+        throw new Error('backend handle revoked')
+      },
+      remove: (name) => {
+        held.delete(name)
+      },
+    })
+    const staging: StorageEntry = {
+      key: 'staged/report.zip',
+      medium: 'file',
+      kind: 'staging',
+      prefix: false,
+    }
+    const entries = [...APP_STORAGE_ENTRIES, staging]
+    try {
+      // The inventory is where the lie used to start: an exception was reported as a reachable store
+      // holding nothing, which is exactly the evidence the erase verdict then reads back.
+      const row = inventoryStores(entries).find((entry) => entry.key === staging.key)
+      expect(row?.reachable).toBe(false)
+      expect(row?.names).toEqual([])
+      expect(row?.note).toContain('blind-file-store could not enumerate its members')
+
+      const sweep = clearAllBugPilotData(entries)
+      expect(sweep.unproven).toEqual([staging.key])
+      expect(sweep.absent).not.toContain(staging.key)
+
+      const report = eraseAllBugPilotData(entries)
+      const after = report.stores.find((store) => store.key === staging.key)
+      expect(after?.verdict).toBe('unverifiable')
+      expect(after?.message).toContain('could not enumerate its members')
+      expect(report.unverifiable).toEqual([staging.key])
+      expect(report.absent).not.toContain(staging.key)
+      expect(report.removed).not.toContain('blind-file-store:staged/report.zip')
+      expect(report.verified).toBe(false)
+      // An erase that never got to look cannot be described as finished, whatever the stores say.
+      expect(report.complete).toBe(false)
+      // And the bytes are still there, which is the fact the report now refuses to paper over.
+      expect(held.has('staged/report.zip')).toBe(true)
+    } finally {
+      unregister()
+    }
+  })
+
+  it('refuses to certify an erase whose post-erasure read could not be made', () => {
+    const held = new Map([['staged/report.zip', 'not text']])
+    let blind = false
+    const unregister = registerStore({
+      id: 'flaky-file-store',
+      medium: 'file',
+      list: () => {
+        if (blind) throw new Error('backend disappeared mid-erase')
+        return [...held.keys()]
+      },
+      remove: (name) => {
+        blind = true
+        held.delete(name)
+      },
+    })
+    const staging: StorageEntry = {
+      key: 'staged/report.zip',
+      medium: 'file',
+      kind: 'staging',
+      prefix: false,
+    }
+    const entries = [...APP_STORAGE_ENTRIES, staging]
+    try {
+      const report = eraseAllBugPilotData(entries)
+      // The removal itself succeeded, and that is precisely why the report may not claim it: without
+      // the read-back there is no evidence, only an assumption that remove() meant what it said.
+      expect(held.has('staged/report.zip')).toBe(false)
+      const row = report.stores.find((store) => store.key === staging.key)
+      expect(row?.verdict).toBe('unverifiable')
+      expect(row?.observed).toEqual([])
+      expect(report.unverifiable).toEqual([staging.key])
+      expect(report.removed).not.toContain('flaky-file-store:staged/report.zip')
+      expect(report.absent).not.toContain(staging.key)
+      expect(report.verified).toBe(false)
+      expect(report.complete).toBe(false)
+      // The pre-erase inventory did see the name, so the report knows what it lost sight of.
+      expect(report.inventory.find((entry) => entry.key === staging.key)?.reachable).toBe(false)
+    } finally {
+      unregister()
+    }
+  })
+
+  it('will not call an entry empty beforehand when only the pre-erase read was blind', () => {
+    const held = new Map<string, string>()
+    // Blind for the inventory that opens the erase and for the sweep that follows it, then healthy for
+    // the read-back. The after-state is provably empty, so the only honest thing left to withhold is
+    // the claim about what the store held before anything was attempted.
+    let calls = 0
+    const unregister = registerStore({
+      id: 'late-file-store',
+      medium: 'file',
+      list: () => {
+        calls += 1
+        if (calls <= 2) throw new Error('backend not mounted yet')
+        return [...held.keys()]
+      },
+      remove: (name) => {
+        held.delete(name)
+      },
+    })
+    const staging: StorageEntry = {
+      key: 'staged/report.zip',
+      medium: 'file',
+      kind: 'staging',
+      prefix: false,
+    }
+    try {
+      const report = eraseAllBugPilotData([...APP_STORAGE_ENTRIES, staging])
+      const row = report.stores.find((store) => store.key === staging.key)
+      expect(calls).toBeGreaterThan(2)
+      expect(row?.verdict).toBe('unverifiable')
+      expect(row?.message).toContain('what it held before the erase was never observed')
+      expect(report.absent).not.toContain(staging.key)
+      expect(report.unverifiable).toEqual([staging.key])
+      expect(report.verified).toBe(false)
+      expect(report.complete).toBe(false)
+    } finally {
+      unregister()
+    }
+  })
+
+  it('treats a backend that answers with something other than a list as blind too', () => {
+    const unregister = registerStore({
+      id: 'wrong-shape-store',
+      medium: 'object',
+      // A port that returns undefined instead of an array is as uninformative as one that throws, and
+      // reading it as `[]` would silently declare every object-medium entry empty.
+      list: (() => undefined) as unknown as () => string[],
+      remove: () => {},
+    })
+    const cache: StorageEntry = { key: 'bugpilot.cache.v1', medium: 'object', kind: 'staging', prefix: false }
+    try {
+      const report = eraseAllBugPilotData([...APP_STORAGE_ENTRIES, cache])
+      expect(report.stores.find((store) => store.key === cache.key)?.verdict).toBe('unverifiable')
+      expect(report.absent).not.toContain(cache.key)
+      expect(report.verified).toBe(false)
+      expect(probeStores().find((probe) => probe.id === 'wrong-shape-store')?.writable).toBe(false)
+    } finally {
+      unregister()
+    }
+  })
+
   it('describes Web Storage as evictable and never as durable (R-17)', () => {
     const rows = describeRetention()
     const local = rows.find((row) => row.scope === 'Web Storage (local)')
@@ -529,6 +679,32 @@ describe('erase through the single authority (R-14 to R-17, AC-17 to AC-21)', ()
     expect(describeRetention().find((row) => row.scope === 'Web Storage (local)')?.retention).toBe(
       'until-browser-evicts',
     )
+  })
+
+  it('describes the local store as this-tab-only while session-only is on, and only then', () => {
+    const localRow = () => describeRetention().find((row) => row.scope === 'Web Storage (local)')
+    try {
+      setSessionOnly(true)
+      const row = localRow()
+      // Under session-only the app never receives a Web Storage handle: resolvePersistentStorage()
+      // hands out the in-memory store, so "survives a reload" would overstate the lifetime of bytes a
+      // refresh has already destroyed.
+      expect(row?.retention).toBe('this-tab-only')
+      expect(row?.durable).toBe(false)
+      expect(row?.statement).toContain('held in memory for this tab')
+      expect(row?.statement).toContain('a reload discards it')
+      expect(row?.statement).not.toContain('Survives a reload')
+      // The honest nuance the short answer would lose: bytes written *before* the switch are still in
+      // browser storage, and the erase is what takes them.
+      expect(row?.statement).toContain('before session-only was turned on')
+      expect(describeRetention().every((entry) => entry.durable === false)).toBe(true)
+    } finally {
+      setSessionOnly(false)
+    }
+    // The disclosure tracks the mode rather than being fixed prose: with the default still on, the
+    // R-17 wording above is what the user gets.
+    expect(localRow()?.retention).toBe('until-browser-evicts')
+    expect(localRow()?.statement).toContain('Survives a reload')
   })
 
   it('proves each store answers a write rather than assuming it (AC-17 runtime half)', () => {

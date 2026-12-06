@@ -158,6 +158,45 @@ describe('the erase control is reachable and asks before it acts', () => {
     )
   })
 
+  it('describes the lifetime of the store the app is actually using', async () => {
+    const user = userEvent.setup()
+    plant()
+    renderAt('/')
+    const dialog = await openDialog(user)
+    const rowsOf = (surface: HTMLElement) =>
+      Array.from(surface.querySelectorAll('.erase-retention li')).map((row) => row.textContent ?? '')
+    const localOf = (surface: HTMLElement) => rowsOf(surface).find((row) => row.startsWith('Web Storage (local)'))
+
+    try {
+      // Default is session-only off, and then the bytes really are in localStorage: the reload promise
+      // is true and has to stay.
+      expect(localOf(dialog)).toContain('Survives a reload')
+
+      setSessionOnly(true)
+      // Closing and reopening is how a user finds out: the dialog re-reads the registry on every
+      // render, so the disclosure cannot be a snapshot taken when the page first loaded.
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      const reopened = await openDialog(user)
+
+      const row = localOf(reopened)
+      expect(row).toBeDefined()
+      expect(row).toContain('Session-only is on')
+      expect(row).toContain('held in memory for this tab')
+      expect(row).toContain('a reload discards it')
+      // The claim the finding is about: no durable-storage wording may survive into a session-only
+      // disclosure, because the data it describes is already gone on refresh.
+      expect(row).not.toContain('Survives a reload')
+      expect(row).toContain('before session-only was turned on')
+      // The session row never promised more than a tab, and nothing in the block claims durability.
+      expect(rowsOf(reopened).find((entry) => entry.startsWith('Web Storage (session)'))).toContain(
+        'Gone when this tab closes',
+      )
+      expect(rowsOf(reopened).join('\n')).not.toContain('Durable')
+    } finally {
+      setSessionOnly(false)
+    }
+  })
+
   it('keeps everything when the user cancels', async () => {
     const user = userEvent.setup()
     plant()

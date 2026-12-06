@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { unzipSync } from 'fflate'
-import { buildZip, type ZipEntrySpec } from '../../../test/zipFixtures'
+import { buildZip, plantedLocalEntry, type ZipEntrySpec } from '../../../test/zipFixtures'
 import { DEFAULT_ARCHIVE_LIMITS } from './limits'
 import {
   ZIP_VERIFY_ONLY_CODES,
@@ -836,6 +836,227 @@ describe('names real writers produce', () => {
     const report = verifyZipArchive(bytes, [expected('projeto cálculos/main.py', enc.encode('print(1)\n'))])
 
     expect(summary(report)).toEqual({ verdict: 'verified', ok: true, codes: [] })
+  })
+
+  it('refuses an unsafe name the ignored half of the field is still carrying', () => {
+    // §4.6.9 gives a reader two ways to tell the field has stopped describing the header bytes: the
+    // checksum no longer matches them, or the version byte claims something this document never
+    // defined. Either way the field is ignored for naming — and ignoring it is not the same as
+    // certifying the archive, because a consumer that honours it anyway unpacks under the hostile
+    // spelling. The header bytes here are clean and match the manifest, so each refusal is the veto
+    // alone: this pass will not approve a path it can see another reader taking.
+    const forgeries: Array<[string, ZipEntrySpec]> = [
+      ['forged checksum', { name: 'a.txt', content: X_BODY, unicodePathName: '../evil.txt', unicodePathCrcOverride: 1234 }],
+      ['version 2', { name: 'a.txt', content: X_BODY, unicodePathName: '../evil.txt', unicodePathVersion: 2 }],
+      ['version 0', { name: 'a.txt', content: X_BODY, unicodePathName: '../evil.txt', unicodePathVersion: 0 }],
+      ['device name behind a bad crc', { name: 'a.txt', content: X_BODY, unicodePathName: 'CON.txt', unicodePathCrcOverride: 9 }],
+    ]
+
+    for (const [label, spec] of forgeries) {
+      const report = verifyZipArchive(buildZip([spec]), [expected('a.txt', X_BODY)])
+
+      expect(report.codes, label).not.toEqual([])
+      expect(report.verdict, label).toBe('refused')
+      expect(rowFor(report, 'a.txt').verdict, label).toBe('refused')
+    }
+
+    // The veto names its own defect rather than hiding behind a manifest mismatch.
+    expect(
+      verifyZipArchive(buildZip([forgeries[0][1]]), [expected('a.txt', X_BODY)]).codes,
+    ).toEqual(['path_traversal'])
+    // A version-1 field whose checksum is honest gets believed, so the traversal stops being a rumour
+    // and becomes the member's own name. The distinction the two paths have to keep: the veto above
+    // leaves the header spelling graded and the manifest satisfied, so it names exactly one defect; here
+    // the record genuinely renames itself, so the promised file is missing, the hostile path arrives as an
+    // extra member, and the traversal is refused in its own right.
+    expect(
+      verifyZipArchive(buildZip([{ name: 'a.txt', content: X_BODY, unicodePathName: '../evil.txt' }]), [
+        expected('a.txt', X_BODY),
+      ]).codes,
+    ).toEqual(['path_traversal', 'missing_entry', 'unexpected_entry'])
+
+    // Control: the identical archive with no field at all verifies, so none of this is the fixture
+    // damaging an ordinary name.
+    expect(
+      verifyZipArchive(buildZip([{ name: 'a.txt', content: X_BODY }]), [expected('a.txt', X_BODY)]).verdict,
+    ).toBe('verified')
+  })
+
+  it('refuses a NUL hiding in the unicode path field, not only in the header bytes', () => {
+    const spec: ZipEntrySpec = { name: 'a.txt', content: X_BODY, unicodePathName: 'evil\u0000.txt' }
+    const report = verifyZipArchive(buildZip([spec]), [expected('a.txt', X_BODY)])
+
+    // A NUL cannot survive the name decoder, so the field names nothing and the header spelling stays the
+    // graded name — which is why the manifest still matches and this refusal stands alone instead of
+    // dragging a pair of manifest mismatches along with it. The row pin is the point: the defect is read
+    // from the field's own bytes, so an archive that looks like a clean a.txt in both headers and carries
+    // the hostile spelling only in metadata is refused rather than certified.
+    expect(report.codes).toEqual(['null_byte_in_name'])
+    expect(report.verdict).toBe('refused')
+    expect(rows(report)).toEqual([['a.txt', 'refused', ['null_byte_in_name'], 0]])
+  })
+
+  it('ignores a name-shaped body in an extra field that is not the Unicode Path id', () => {
+    // 0x7855 is Info-ZIP UNIX (new): user and group ids, with no name in it anywhere. Taking a name from
+    // the wrong field is how an archive sneaks a path past a reader, so the walk passes it by and grades
+    // the entry by the header bytes every offset in the file was built from.
+    const spec: ZipEntrySpec = {
+      name: 'a.txt',
+      content: X_BODY,
+      unicodePathName: '../../etc/passwd',
+      unicodePathFieldId: 0x7855,
+    }
+    const report = verifyZipArchive(buildZip([spec]), [expected('a.txt', X_BODY)])
+
+    expect(summary(report)).toEqual({ verdict: 'verified', ok: true, codes: [] })
+    expect(rows(report)).toEqual([['a.txt', 'verified', [], 0]])
+  })
+
+  it('grades a unicode path field carried only in the local header, where a streaming reader meets it', () => {
+    const believed: ZipEntrySpec = { name: 'a.txt', content: HELLO, localUnicodePathName: '../evil.txt' }
+    const rejected: ZipEntrySpec = { ...believed, localUnicodePathCrcOverride: 7 }
+
+    // Believed and different: the two records describe different files, which is the disagreement the
+    // local pass exists to find.
+    const renamed = verifyZipArchive(buildZip([believed]), [expected('a.txt', HELLO)])
+    expect(renamed.codes).toEqual(['local_central_disagreement'])
+    expect(rowFor(renamed, 'a.txt').verdict).toBe('refused')
+
+    // Rejected by its own checksum: still not waved through, for the same reason as the central case.
+    const hostile = verifyZipArchive(buildZip([rejected]), [expected('a.txt', HELLO)])
+    expect(hostile.codes).toEqual(['path_traversal'])
+    expect(hostile.verdict).toBe('refused')
+
+    // And the honest shape verifies: a local field agreeing with the index is ordinary metadata.
+    expect(
+      verifyZipArchive(buildZip([{ name: 'a.txt', content: HELLO, localUnicodePathName: 'a.txt' }]), [
+        expected('a.txt', HELLO),
+      ]).verdict,
+    ).toBe('verified')
+  })
+})
+
+describe('the bits and bounds a member is read by', () => {
+  it('reads a deflate entry that advertises its compression options', () => {
+    // §4.4.4 reserves bit 0 for encryption and gives bits 1-2 to the deflate compression option, which a
+    // writer is free to set for its own tuning. Grading them as encryption refuses ordinary archives,
+    // and these bytes are ordinary: they expand, they match, they verify.
+    for (const bits of [0x0002, 0x0004, 0x0006]) {
+      const spec: ZipEntrySpec = { name: 'a.txt', content: HELLO, method: 8, generalPurposeBits: bits }
+      const report = verifyZipArchive(buildZip([spec]), [expected('a.txt', HELLO)])
+
+      expect(summary(report), `bits 0b${bits.toString(2)}`).toEqual({ verdict: 'verified', ok: true, codes: [] })
+      expect(rowFor(report, 'a.txt').method, `bits 0b${bits.toString(2)}`).toBe(8)
+      expect(rowFor(report, 'a.txt').observedCrc32).toBe(crc32Of(HELLO))
+    }
+  })
+
+  it('refuses encryption whichever of the three encryption bits the writer set', () => {
+    const cases: Array<[string, number]> = [
+      ['bit 0, ordinary encryption', 0x0001],
+      ['bit 6, strong encryption', 0x0040],
+      ['bit 13, encrypted index values', 0x2000],
+    ]
+
+    for (const [label, bit] of cases) {
+      const report = verifyZipArchive(
+        buildZip([{ name: 'a.txt', content: HELLO, generalPurposeBits: bit }]),
+        [expected('a.txt', HELLO)],
+      )
+
+      expect(report.codes, label).toEqual(['encrypted_entry'])
+      expect(report.verdict, label).toBe('refused')
+    }
+  })
+
+  it('compares every bit that changes how the bytes must be read, not only the UTF-8 flag', () => {
+    const lies: Array<[string, number]> = [
+      ['encryption claimed locally only', 0x0001],
+      ['deflate options locally only', 0x0006],
+      ['a descriptor promised locally only', 0x0008],
+      ['strong encryption locally only', 0x0040],
+      ['UTF-8 claimed locally only', 0x0800],
+      ['encrypted index values locally only', 0x2000],
+    ]
+
+    for (const [label, bit] of lies) {
+      const report = verifyZipArchive(
+        buildZip([{ name: 'a.txt', content: HELLO, localFlagsOverride: bit }]),
+        [expected('a.txt', HELLO)],
+      )
+
+      expect(report.codes, label).toEqual(['local_central_disagreement'])
+      expect(rowFor(report, 'a.txt').verdict, label).toBe('refused')
+    }
+
+    // The same fixture with matching flags verifies, so the six refusals are the difference between the
+    // two records rather than an artifact of overriding the local header at all.
+    expect(
+      verifyZipArchive(buildZip([{ name: 'a.txt', content: HELLO }]), [expected('a.txt', HELLO)]).verdict,
+    ).toBe('verified')
+  })
+
+  it('refuses a local header planted behind the index instead of reading it as a member', () => {
+    const planted = plantedLocalEntry('a.txt', HELLO)
+    // The planted record lands where `append` writes, which an honest build of the same entries reports.
+    // Forging only the four-byte position leaves every other byte of both records correct, so the sole
+    // thing wrong with the planted header is where it sits — and §4.3.6 puts a member before the index.
+    const plantedAt = buildZip([{ name: 'a.txt', content: HELLO }]).length
+    const bytes = buildZip([{ name: 'a.txt', content: HELLO, localHeaderOffsetOverride: plantedAt }], {
+      append: planted,
+    })
+    const report = verifyZipArchive(bytes, [expected('a.txt', HELLO)])
+
+    expect(report.codes).toEqual(['corrupt_local_header'])
+    expect(report.verdict).toBe('refused')
+    expect(rowFor(report, 'a.txt').verdict).toBe('refused')
+    // Control: those exact trailing bytes are ordinary archive slack when the index points where it
+    // should. It is the pointer into them, not the bytes, that gets refused.
+    expect(
+      verifyZipArchive(buildZip([{ name: 'a.txt', content: HELLO }], { append: planted }), [
+        expected('a.txt', HELLO),
+      ]).verdict,
+    ).toBe('verified')
+  })
+
+  it('refuses a member whose declared data runs into the index', () => {
+    // a.txt's data starts at 35 and the index starts at 86, so a declared length of 60 stays inside the
+    // file while crossing into the records. Nothing is truncated; the range is simply not this member's,
+    // and the bytes it would have graded belong to entries with other names.
+    const specs: ZipEntrySpec[] = [
+      { name: 'a.txt', content: HELLO, declaredCompressed: 60 },
+      { name: 'b.txt', content: BEE },
+    ]
+    const report = verifyZipArchive(buildZip(specs), manifestOf(specs))
+
+    expect(report.codes).toEqual(['corrupt_local_header'])
+    expect(rowFor(report, 'a.txt').verdict).toBe('refused')
+    // b.txt is untouched by the lie, so the pass keeps grading the members it can.
+    expect(rowFor(report, 'b.txt').verdict).toBe('verified')
+    expect(report.counts.refused).toBe(1)
+    expect(report.counts.verified).toBe(1)
+  })
+
+  it('refuses a folder record carrying a payload, a length, or a checksum', () => {
+    const cases: Array<[string, ZipEntrySpec]> = [
+      ['bytes behind the folder', { name: 'd/', directory: true, directoryData: 'payload behind a folder\n' }],
+      ['a length with no bytes', { name: 'd/', directory: true, declaredUncompressed: 7 }],
+      ['a checksum for nothing', { name: 'd/', directory: true, crcOverride: 0x1234_5678 }],
+    ]
+
+    for (const [label, spec] of cases) {
+      const report = verifyZipArchive(buildZip([spec, { name: 'd/a.txt', content: HELLO }]), [
+        expected('d/', new Uint8Array(0), { directory: true }),
+        expected('d/a.txt', HELLO),
+      ])
+
+      expect(report.codes, label).toEqual(['corrupt_central_directory'])
+      expect(rowFor(report, 'd/').verdict, label).toBe('refused')
+      // The folder's bytes were never expanded, so nothing may count them: a directory entry is where an
+      // archive parks payload that would otherwise be certified without ever being read.
+      expect(report.counts.verified, label).toBe(1)
+      expect(report.counts.crcMismatch, label).toBe(0)
+    }
   })
 })
 
