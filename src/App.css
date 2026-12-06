@@ -4371,3 +4371,639 @@ textarea[aria-invalid='true'] {
     margin-inline-start: auto;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Version 2 workspace (/workspace)
+
+   Five panels in one grid: intake, scan status, the findings report, the code
+   inspector and the corrections panel. Colours are token pairs already graded by
+   src/features/theme/contrast.test.ts (muted ink on the sunken surface, the tone
+   colours on the sunken surface, accent line on the sunken surface), so nothing
+   here introduces a new contrast obligation.
+   -------------------------------------------------------------------------- */
+
+.ws-grid {
+  display: grid;
+  align-items: start;
+  gap: 1.05rem;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.05fr) minmax(0, 1.4fr);
+  grid-template-areas:
+    'upload findings inspector'
+    'status findings inspector'
+    'corrections corrections corrections';
+}
+
+.ws-panel {
+  min-width: 0;
+}
+
+.ws-upload {
+  grid-area: upload;
+}
+
+.ws-status {
+  grid-area: status;
+}
+
+.ws-findings {
+  grid-area: findings;
+}
+
+.ws-inspector {
+  grid-area: inspector;
+}
+
+.ws-corrections {
+  grid-area: corrections;
+}
+
+.ws-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.05rem 1.15rem 1.2rem;
+}
+
+.ws-panel-body .notice {
+  margin-bottom: 0;
+}
+
+.ws-panel-body .analyze-progress {
+  margin-bottom: 0;
+}
+
+.ws-project-name {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ws-muted {
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.ws-count {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  letter-spacing: 0.06em;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-align: right;
+  text-transform: uppercase;
+}
+
+.ws-note,
+.ws-hidden-note {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+/* Intake rail ---------------------------------------------------------- */
+
+.ws-upload .analyze-drop {
+  padding: 1.4rem 0.9rem;
+}
+
+.ws-upload .analyze-pick-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+/* Facts ---------------------------------------------------------------- */
+
+.ws-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--line);
+}
+
+.ws-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.2rem 0.9rem;
+}
+
+.ws-facts dt {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.ws-facts dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+/* Scan status ---------------------------------------------------------- */
+
+.ws-status-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 620;
+  line-height: 1.4;
+}
+
+.ws-state {
+  flex: 0 0 auto;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.ws-state--idle {
+  background: var(--line-strong);
+}
+
+.ws-state--progress {
+  background: var(--tone-progress);
+}
+
+.ws-state--resolved {
+  background: var(--tone-resolved);
+}
+
+.ws-state--open {
+  background: var(--tone-open);
+}
+
+/* Findings report ------------------------------------------------------ */
+
+.ws-severity-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.ws-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.26rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 620;
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.ws-filter:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.ws-filter.is-active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.ws-filter > span:last-child {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+
+.ws-filter.is-active > span:last-child {
+  color: var(--accent-text);
+}
+
+.ws-list {
+  display: flex;
+  max-height: min(46rem, 64svh);
+  flex-direction: column;
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.ws-group {
+  min-width: 0;
+}
+
+.ws-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0 0 0.35rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 5px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ws-group-count {
+  flex: 0 0 auto;
+  color: var(--ink-muted);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+}
+
+.ws-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-group-list > li {
+  min-width: 0;
+}
+
+.ws-finding {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.ws-finding:hover {
+  background: var(--surface-sunken);
+}
+
+/*
+ * Selecting a finding is this page's primary action, so the keyboard position has to be as legible as
+ * the selection itself. `--focus` on `--surface-raised` is the pair `src/features/theme/contrast.test.ts`
+ * already grades as "focus ring on raised surface" (3:1), so this introduces no new contrast obligation.
+ * The ring also lands on a selected row, whose background is `--accent-soft`; that combination is graded by
+ * no automated pass and is a look-by-eye item in docs/MANUAL_TEST_CHECKLIST.md 19.7.
+ */
+.ws-finding:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ws-finding.is-selected {
+  border-left-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.ws-finding-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.ws-finding-title {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 560;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ws-finding-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  line-height: 1.45;
+}
+
+.ws-finding-meta code {
+  overflow-wrap: anywhere;
+}
+
+.ws-chip {
+  padding: 0.12rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ws-chip--ready {
+  color: var(--tone-resolved);
+}
+
+.ws-chip--pending {
+  color: var(--tone-progress);
+}
+
+.ws-chip--dropped {
+  color: var(--tone-open);
+}
+
+.ws-chip--none {
+  color: var(--tone-closed);
+}
+
+/* Code inspector ------------------------------------------------------- */
+
+.ws-inspector-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem 0.8rem;
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.ws-inspector-file code {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.ws-inspector-at {
+  margin: 0;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.ws-inspector-quote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.ws-inspector-quote code {
+  min-width: 0;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.ws-code-scroll {
+  max-height: min(44rem, 68svh);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  overflow: auto;
+}
+
+/* The inspector paints the project's own source, so it uses the same sunken code
+   surface as the shipped diff table rather than the dark block reserved for the
+   rule text samples. Same element, deliberately different canvas. */
+.ws-code {
+  display: flex;
+  max-height: none;
+  min-width: 0;
+  flex-direction: column;
+  padding: 0.45rem 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.74rem;
+  line-height: 1.7;
+  white-space: normal;
+}
+
+.ws-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0 0.85rem 0 0.6rem;
+}
+
+.ws-line-num {
+  flex: 0 0 2.6rem;
+  color: var(--ink-muted);
+  font-size: 0.66rem;
+  line-height: 1.9;
+  text-align: right;
+  user-select: none;
+}
+
+.ws-line-text {
+  min-width: 0;
+  flex: 1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ws-line.is-marked {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent-line);
+}
+
+.ws-line.is-marked .ws-line-num {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* Corrections ---------------------------------------------------------- */
+
+.ws-proposal,
+.ws-noprovider {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.ws-select {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--accent-line);
+  border-radius: 7px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.ws-select input {
+  flex: 0 0 auto;
+  margin-top: 0.2rem;
+  accent-color: var(--accent-line);
+}
+
+.ws-select strong {
+  display: block;
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 620;
+}
+
+.ws-select .ws-muted {
+  display: block;
+  margin-top: 0.15rem;
+}
+
+.ws-warnings {
+  margin: 0;
+  padding: 0.6rem 0.8rem 0.6rem 1.6rem;
+  border: 1px solid var(--accent-line);
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  list-style: disc;
+}
+
+.ws-noproposal {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 620;
+  line-height: 1.4;
+}
+
+.ws-noprovider > p:not(.ws-noproposal) {
+  max-width: 74ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.ws-advisory {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-sunken);
+}
+
+.ws-advisory .eyebrow {
+  margin-bottom: 0;
+}
+
+.ws-advisory > p:not(.eyebrow) {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.ws-advisory .ws-muted {
+  margin: 0;
+}
+
+/* Responsive ----------------------------------------------------------- */
+
+@media (max-width: 1439px) {
+  .ws-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    grid-template-areas:
+      'upload status'
+      'findings inspector'
+      'corrections corrections';
+  }
+}
+
+@media (max-width: 900px) {
+  .ws-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'upload'
+      'status'
+      'findings'
+      'inspector'
+      'corrections';
+    gap: 0.9rem;
+  }
+
+  /* Nested scroll regions are wrong on touch: on one column the page scrolls. */
+  .ws-list,
+  .ws-code-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .ws-upload .analyze-pick-actions {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .ws-facts dd {
+    text-align: left;
+  }
+
+  .ws-count {
+    text-align: left;
+  }
+}

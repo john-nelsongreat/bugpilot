@@ -15,6 +15,10 @@ const AnalyzePage = lazy(() =>
   import('./pages/AnalyzePage').then((module) => ({ default: module.AnalyzePage })),
 )
 
+const WorkspacePage = lazy(() =>
+  import('./pages/WorkspacePage').then((module) => ({ default: module.WorkspacePage })),
+)
+
 const configuredJokeInterval = Number(
   import.meta.env.VITE_FOOTER_JOKE_INTERVAL_MS,
 )
@@ -37,6 +41,20 @@ function App() {
             <Route path="bugs/:bugId" element={<BugDetailPage />} />
             <Route path="bugs/:bugId/edit" element={<BugFormPage />} />
             <Route path="assistant" element={<AssistantPage />} />
+            <Route
+              path="workspace"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="panel empty-state">
+                      <p role="status">Loading the workspace…</p>
+                    </div>
+                  }
+                >
+                  <WorkspacePage />
+                </Suspense>
+              }
+            />
             <Route
               path="analyze"
               element={
