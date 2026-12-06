@@ -1599,6 +1599,94 @@ textarea[aria-invalid='true'] {
   gap: 0.55rem;
 }
 
+/* The erase dialog lists every owned store and its post-erasure verdict, so it is the one dialog
+   that can outgrow the viewport. Same treatment `.dialog--save` already uses. */
+.dialog--erase {
+  width: min(34rem, 100%);
+  max-height: min(90vh, 54rem);
+  overflow-y: auto;
+}
+
+.sidebar-erase {
+  margin-top: 0.75rem;
+  width: 100%;
+  justify-content: center;
+  font-size: 0.75rem;
+}
+
+.erase-scope-list,
+.erase-results {
+  margin: 0 0 1.1rem;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.erase-scope-list li,
+.erase-result {
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+  gap: 0.55rem;
+  align-items: baseline;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.erase-scope-list code,
+.erase-result code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--code-ink);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.erase-result--cleared,
+.erase-result--absent-before-erase {
+  color: var(--tone-resolved);
+}
+
+.erase-result--failed {
+  color: var(--danger);
+}
+
+.erase-result--unverifiable {
+  color: var(--ink-muted);
+}
+
+.erase-retention {
+  margin-bottom: 1.1rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+
+.erase-retention h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.erase-retention ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
 .dialog--save {
   width: min(42rem, 100%);
   max-height: min(90vh, 54rem);
